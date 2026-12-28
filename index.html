@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Work the night shift at a Korean convenience store. Scan, stock, cook ramyeon and keep the regulars company until 6am." />
+    <meta name="theme-color" content="#0d1424" />
+    <title>Ttowa25: Night Shift</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23e8552b'/><path d='M20 6a10 10 0 1 0 6 16A11 11 0 0 1 20 6z' fill='%23ffd98a'/></svg>" />
+  </head>
+  <body data-screen="loading">
+    <canvas id="view" aria-label="3D view of the store"></canvas>
+
+    <div id="hud">
+      <div id="bubbles"></div>
+      <div id="status">
+        <strong id="clock">22:00</strong>
+        <dl>
+          <div><dt>Takings</dt><dd id="money">₩0</dd></div>
+          <div><dt>Served</dt><dd id="served">0</dd></div>
+        </dl>
+      </div>
+      <ul id="alerts" aria-label="Needs doing"></ul>
+      <section id="receipt" aria-label="Till" hidden></section>
+      <div id="crosshair"></div>
+      <div id="prompt" hidden><kbd>E</kbd><span></span><i></i></div>
+      <div id="carrying" hidden></div>
+      <div id="toasts" role="status"></div>
+    </div>
+
+    <main id="title" class="screen">
+      <h1><span lang="ko">또와25</span>Night Shift</h1>
+      <p>It's raining, it's 10pm, and you have the store until six. Ring people up, keep the shelves full, and look after the ones who stay for ramyeon.</p>
+      <button id="start" class="primary">Start shift</button>
+      <dl class="keys">
+        <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Walk</dd></div>
+        <div><dt><kbd>Mouse</kbd></dt><dd>Look around</dd></div>
+        <div><dt><kbd>E</kbd> or click</dt><dd>Scan, stock, wipe, chat</dd></div>
+        <div><dt><kbd>Esc</kbd></dt><dd>Pause</dd></div>
+      </dl>
+      <p id="best"></p>
+      <p class="touch-note">This version needs a keyboard and mouse.</p>
+    </main>
+
+    <div id="pause" class="screen panel" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+      <h2 id="pause-title">On a break</h2>
+      <label>Mouse speed <input id="sensitivity" type="range" min="0.3" max="2.5" step="0.1" value="1" /></label>
+      <label>Volume <input id="volume" type="range" min="0" max="1" step="0.05" value="0.7" /></label>
+      <button id="resume" class="primary">Back to work</button>
+      <button id="quit">End shift early</button>
+    </div>
+
+    <div id="summary" class="screen panel" role="dialog" aria-modal="true" aria-labelledby="summary-title">
+      <h2 id="summary-title"></h2>
+      <p id="summary-note"></p>
+      <dl id="summary-rows"></dl>
+      <button id="again" class="primary">Work another shift</button>
+    </div>
+
+    <div id="failed" class="screen panel" role="alert">
+      <h2>The store couldn't open</h2>
+      <p>Your browser couldn't start 3D graphics. Turn on hardware acceleration in its settings, or try an up-to-date Chrome, Edge or Firefox.</p>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

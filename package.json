@@ -1,0 +1,25 @@
+{
+  "name": "ttowa25",
+  "version": "0.1.0",
+  "description": "Work the night shift at a Korean convenience store",
+  "scripts": {
+    "test": "vitest run",
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc"
+  },
+  "type": "module",
+  "dependencies": {
+    "@fontsource/do-hyeon": "^5.3.1",
+    "@fontsource/ibm-plex-sans-kr": "^5.3.1",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  },
+  "private": true
+}
