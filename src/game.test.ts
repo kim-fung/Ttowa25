@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { BOOK_REWARDS, BORN_BY, CASH_KEYS, CUSTOMERS, DECOR, FLAVOURS, FRESH, LOCKED, PRODUCTS, RULES, UPGRADES, WISHES, product, type ProductId } from './data'
 import { Shift, type Customer, type ShiftOptions } from './game'
-import { ASK_SPOT, BREAKER, BURNERS, CAT, COOKER_TOP, COOK_WAIT, CRATES, CUBBIES, DROPOFF, PLAYER_START, PUDDLES, QUEUE, SEATS, SEAT_WAIT, SHELVES, STATION, STREET, blocked, findPath } from './layout'
+import { ASK_SPOT, BREAKER, BURNERS, CAT, COOK_WAIT, CRATES, CUBBIES, CUBBY, DROPOFF, PLAYER_START, PUDDLES, QUEUE, SEATS, SEAT_WAIT, SHELVES, STATION, STREET, blocked, findPath } from './layout'
 import { afterShift, arrange, buy, ending, newSave, parseSave, perks } from './save'
 import { CHAPTER_ONE, NIGHTS, REGULARS, SEASONS, TUTORIAL, type Night, type RegularId } from './story'
 
@@ -451,10 +451,8 @@ describe('the ramyeon library', () => {
     expect(FLAVOURS).toHaveLength(18)
   })
 
-  it('stays clear of the cookers and water tank below it', () => {
-    const above = CUBBIES.filter((c) => c.z > STATION.z0)
-    expect(above.length).toBeGreaterThan(0)
-    for (const c of above) expect(c.y - 0.022 - COOKER_TOP).toBeGreaterThan(0.05)
+  it('stands beside the ramyeon machines, never above them', () => {
+    for (const c of CUBBIES) expect(c.z + CUBBY.w / 2).toBeLessThan(STATION.z0)
   })
 
   /** Someone who wants the hottest noodles there are. */

@@ -88,17 +88,12 @@ export const SHELVES = Object.fromEntries(
 /** One lit box in the ramyeon library, holding one flavour. */
 export interface Cubby { pid: Noodle; v: number; x: number; y: number; z: number }
 export const CUBBY = { w: 0.584, h: 0.29, base: 0.13 }
-/** Top of the tallest machine on the ramyeon counter. */
-export const COOKER_TOP = 1.47
-/** The library carries on above the ramyeon cookers, high enough to clear them. */
-export const UPPER = { z0: STATION.z0 - 0.1, columns: 5, rows: [5, 6] }
 export const CUBBIES: Cubby[] = (() => {
   const box = (pid: Noodle, v: number, column: number, row: number, z1: number): Cubby => ({ pid, v, x: LIBRARY.x1, y: CUBBY.base + CUBBY.h * row, z: z1 - (column + 0.5) * CUBBY.w })
   const list: Cubby[] = []
   // Stepping by five visits all twelve flavours and never puts the same one twice in a row
   let n = 0
   for (let c = 0; c < 3; c++) for (let r = 0; r < 7; r++) list.push(box('ramyeon', (n++ * 5) % 12, c, r, LIBRARY.z1))
-  for (let c = 0; c < UPPER.columns; c++) for (const r of UPPER.rows) list.push(box('ramyeon', (n++ * 5) % 12, c, r, UPPER.z0 + UPPER.columns * CUBBY.w))
   for (let c = 0; c < 2; c++) for (let r = 0; r < 7; r++) list.push(box('cup', (c * 2 + r) % 6, c + 3, r, LIBRARY.z1))
   return list
 })()

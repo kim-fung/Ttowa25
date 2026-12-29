@@ -286,10 +286,10 @@ export class World {
       this.spills.push(this.splash(-5.52, 1.024, z, 0.2, 60 + i, new THREE.MeshStandardMaterial({ color: '#7d2410', roughness: 0.16, envMap: this.m.env.inside, envMapIntensity: 0.6 })))
       this.target({ t: 'burner', i }, 0.8, 0.5, 0.8, -5.6, 1.15, z)
     })
-    this.waterLevel = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.36, 0.07), new THREE.MeshBasicMaterial({ color: '#63bdea' }))
-    this.waterLevel.position.set(-5.56, 1.22, 0.1)
+    this.waterLevel = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.44, 0.07), new THREE.MeshBasicMaterial({ color: '#63bdea' }))
+    this.waterLevel.position.set(-5.56, 1.26, 0.1)
     this.scene.add(this.waterLevel)
-    this.target({ t: 'water' }, 0.55, 0.6, 0.62, -5.68, 1.21, 0.1)
+    this.target({ t: 'water' }, 0.55, 0.95, 0.62, -5.68, 1.3, 0.1)
     this.target({ t: 'card' }, 0.34, 0.36, 0.4, 3.56, 1.08, 0.55)
   }
 
@@ -470,7 +470,7 @@ export class World {
     this.scene.getObjectByName('second-table')!.visible = s.seats.length > 5
     const level = Math.max(0.02, s.water / s.waterMax)
     this.waterLevel.scale.y = level
-    this.waterLevel.position.y = 1.04 + 0.18 * level
+    this.waterLevel.position.y = 1.04 + 0.22 * level
 
     this.breaker.lever.rotation.z = s.power ? 0 : Math.PI
     this.breaker.lamp.color.set(s.power ? '#3dff7a' : Math.sin(t * 7) > 0 ? '#ff2a1c' : '#4a0a06')

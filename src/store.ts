@@ -2,8 +2,8 @@ import * as THREE from 'three'
 import { Builder } from './build'
 import { BORN_BY, FLAVOURS, PRODUCTS, RULES, type Product } from './data'
 import {
-  BASKETS, BINS, BREAKER, BURNERS, COOKER_TOP, COOLER, COUNTER, CUBBIES, CUBBY, CUP_TABLE, DOOR, DROPOFF, ENDS, FREEZER, FRIDGE, GONDOLA_A, GONDOLA_B, GONDOLA_C, LIBRARY, RACK, SEATS, STATION, WALLS,
-  UPPER, WALL_RACK, WATER_STACK, WINDOW_BAR,
+  BASKETS, BINS, BREAKER, BURNERS, COOLER, COUNTER, CUBBIES, CUBBY, CUP_TABLE, DOOR, DROPOFF, ENDS, FREEZER, FRIDGE, GONDOLA_A, GONDOLA_B, GONDOLA_C, LIBRARY, RACK, SEATS, STATION, WALLS,
+  WALL_RACK, WATER_STACK, WINDOW_BAR,
 } from './layout'
 import { CEILING, type Materials } from './materials'
 import { PALETTE, PEN, lottery, shade, text, type Draw } from './paint'
@@ -90,7 +90,7 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
   }]
   sign(lit, ...banner('신선식품', 'Fresh food', 1.9), 0, 2.55, -4.355)
   sign(lit, ...banner('음료 · 주류', 'Drinks', 1.7), 4.6, 2.55, -4.355)
-  sign(lit, ...banner('라면 도서관', 'Ramyeon Library', 3), -5.855, 2.55, -1.4, Math.PI / 2)
+  sign(lit, ...banner('라면 도서관', 'Ramyeon Library', 2.9), -5.855, 2.55, (LIBRARY.z0 + LIBRARY.z1) / 2, Math.PI / 2)
   sign(lit, ...banner('또와25', 'Come again', 1.7), 5.855, 2.55, 2, -Math.PI / 2)
 
   /* Ceiling: panels, long bare tubes, air conditioning and a camera */
@@ -224,8 +224,6 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
     for (let c = 0; c <= columns; c++) b.box(gloss, cream, 0.022, top - foot, 0.36, -half + c * CUBBY.w, (top + foot) / 2, -0.178)
   })
   library(5, TIERS.library, (LIBRARY.z0 + LIBRARY.z1) / 2, 0)
-  const above = UPPER.rows.map((r) => CUBBY.base + CUBBY.h * r)
-  library(UPPER.columns, above, UPPER.z0 + (UPPER.columns * CUBBY.w) / 2, above[0] - 0.022)
   // Every flavour is labelled with its name and how spicy it is
   const labels = new Map(FLAVOURS.map((f) => [f.id, m.inside.notes.sign(0.5, 0.044, 400, (g, w, h) => {
     g.fillStyle = f.spice > 3 ? '#1d1a19' : '#fffaf0'
@@ -448,13 +446,13 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
     b.round(gloss, '#17191c', 0.46, 0.09, 0.5, -5.62, 0.972, z, 0.02)
     b.tube(gloss, '#2a2d31', 0.165, 0.165, 0.004, -5.62, 1.019, z, undefined, 28)
     b.tube(glow, '#7a2416', 0.15, 0.15, 0.002, -5.62, 1.0215, z, undefined, 28)
-    b.round(gloss, '#23272c', 0.1, 0.45, 0.42, -5.92, 1.225, z, 0.015)
-    b.box(glow, '#ffb14a', 0.004, 0.045, 0.13, -5.868, 1.34, z - 0.05)
-    b.tube(steel, '#c5cacf', 0.012, 0.012, 0.16, -5.8, 1.39, z, { rz: Math.PI / 2 })
-    b.tube(steel, '#c5cacf', 0.012, 0.012, 0.09, -5.73, 1.35, z)
+    b.round(gloss, '#23272c', 0.1, 0.5, 0.42, -5.92, 1.25, z, 0.015)
+    b.box(glow, '#ffb14a', 0.004, 0.045, 0.13, -5.868, 1.38, z - 0.05)
+    b.tube(steel, '#c5cacf', 0.012, 0.012, 0.16, -5.8, 1.43, z, { rz: Math.PI / 2 })
+    b.tube(steel, '#c5cacf', 0.012, 0.012, 0.09, -5.73, 1.39, z)
   })
-  b.round(gloss, '#f4f6f6', 0.34, COOKER_TOP - 0.93, 0.4, -5.74, (COOKER_TOP + 0.93) / 2, 0.1, 0.03)
-  b.box(gloss, DARK, 0.012, 0.4, 0.1, -5.567, 1.22, 0.1)
+  b.round(gloss, '#f4f6f6', 0.34, 0.62, 0.4, -5.74, 1.24, 0.1, 0.03)
+  b.box(gloss, DARK, 0.012, 0.48, 0.1, -5.567, 1.26, 0.1)
   b.box(steel, '#c5cacf', 0.05, 0.03, 0.03, -5.55, 0.98, 0.1)
   // Bowls, chopsticks, kimchi and tissues for anyone cooking
   for (let i = 0; i < 7; i++) b.lathe(steel, '#e6e2d8', [[0, 0], [0.075, 0], [0.11, 0.055], [0.114, 0.056]], -5.7, 0.93 + i * 0.014, 1.42, 20)
