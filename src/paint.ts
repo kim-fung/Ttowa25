@@ -10,6 +10,8 @@ export const PALETTE = {
 }
 
 const FONT = '"Do Hyeon", "Malgun Gothic", sans-serif'
+/** For anything a person in the store wrote by hand. */
+export const PEN = '"Nanum Pen Script", "Do Hyeon", cursive'
 
 export type Draw = (g: CanvasRenderingContext2D, w: number, h: number) => void
 
@@ -24,11 +26,11 @@ export function canvasTexture(w: number, h: number, draw: Draw): THREE.CanvasTex
   return t
 }
 
-export interface TextOptions { max?: number; align?: CanvasTextAlign; stroke?: string; strokeWidth?: number; shadow?: string }
+export interface TextOptions { max?: number; align?: CanvasTextAlign; stroke?: string; strokeWidth?: number; shadow?: string; font?: string }
 
 export function text(g: CanvasRenderingContext2D, s: string, x: number, y: number, size: number, color: string, o: TextOptions = {}) {
   g.save()
-  g.font = `${size}px ${FONT}`
+  g.font = `${size}px ${o.font ?? FONT}`
   g.textAlign = o.align ?? 'center'
   g.textBaseline = 'middle'
   g.lineJoin = 'round'
@@ -86,6 +88,47 @@ export function environments(renderer: THREE.WebGLRenderer) {
   }, '#1a2233', 0.9)
   pmrem.dispose()
   return { inside, outside }
+}
+
+/** Repeating noise for worn surfaces. Red and green are soft blotches at two sizes, blue is thin scratches. */
+export function wearNoise(): THREE.CanvasTexture {
+  const size = 256
+  const rnd = lottery(91)
+  const cloud = (octaves: number[]) => {
+    const out = new Float32Array(size * size)
+    octaves.forEach((cells, k) => {
+      const grid = Float32Array.from({ length: cells * cells }, () => rnd())
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+        const [fx, fy] = [(x / size) * cells, (y / size) * cells]
+        const [ix, iy] = [Math.floor(fx), Math.floor(fy)]
+        const [tx, ty] = [fx - ix, fy - iy].map((t) => t * t * (3 - 2 * t))
+        const at = (i: number, j: number) => grid[((iy + j) % cells) * cells + ((ix + i) % cells)]
+        out[y * size + x] += ((at(0, 0) * (1 - tx) + at(1, 0) * tx) * (1 - ty) + (at(0, 1) * (1 - tx) + at(1, 1) * tx) * ty) / 2 ** (k + 1)
+      }
+    })
+    return out
+  }
+  const [r, gr] = [cloud([4, 9, 21, 47]), cloud([13, 31, 64, 128])]
+  const scratches = canvasTexture(size, size, (g) => {
+    g.fillStyle = '#000'
+    g.fillRect(0, 0, size, size)
+    for (let i = 0; i < 46; i++) {
+      g.strokeStyle = `rgba(255,255,255,${0.25 + rnd() * 0.6})`
+      g.lineWidth = 0.6 + rnd()
+      const [x, y, a, l] = [rnd() * size, rnd() * size, (rnd() - 0.5) * 0.7, 5 + rnd() * 34]
+      for (const ox of [-size, 0, size]) { g.beginPath(); g.moveTo(x + ox, y); g.lineTo(x + ox + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke() }
+    }
+  })
+  const blue = (scratches.image as HTMLCanvasElement).getContext('2d')!.getImageData(0, 0, size, size).data
+  const t = canvasTexture(size, size, (g) => {
+    const img = g.createImageData(size, size)
+    for (let i = 0; i < size * size; i++) img.data.set([r[i] * 270, gr[i] * 270, blue[i * 4], 255], i * 4)
+    g.putImageData(img, 0, 0)
+  })
+  scratches.dispose()
+  t.colorSpace = THREE.NoColorSpace
+  t.wrapS = t.wrapT = THREE.RepeatWrapping
+  return t
 }
 
 /** Faint creases for plastic film and foil. */

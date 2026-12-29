@@ -168,6 +168,28 @@ export class SignSheet {
   }
 }
 
+/** Years of use: grime low down, faint blotches, scuffed kick plates and an uneven shine. */
+export function wear(m: THREE.MeshStandardMaterial, noise: THREE.Texture, amount: number) {
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.wearMap = { value: noise }
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWorn; varying vec3 vFacing; varying float vHigh;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWorn = position; vFacing = abs( normal ); vHigh = ( modelMatrix * vec4( position, 1.0 ) ).y;')
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWorn; varying vec3 vFacing; varying float vHigh; uniform sampler2D wearMap;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        vec2 wornAt = vFacing.y > 0.7 ? vWorn.xz : vFacing.x > 0.7 ? vWorn.zy : vWorn.xy;
+        vec3 broad = texture2D( wearMap, wornAt * 0.19 ).rgb;
+        vec3 fine = texture2D( wearMap, wornAt * vec2( 0.9, 1.7 ) ).rgb;
+        float low = exp( - max( vHigh, 0.0 ) * 5.0 );
+        float grime = smoothstep( 0.45, 0.85, broad.r ) * 0.10 + smoothstep( 0.55, 0.9, fine.g ) * 0.05 + low * ( 0.06 + 0.2 * fine.g ) + fine.b * ( 0.05 + 0.4 * low );
+        diffuseColor.rgb *= 1.0 - grime * ${amount.toFixed(2)} * vec3( 0.82, 1.0, 1.3 );`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = clamp( roughnessFactor + ( broad.g - 0.45 ) * 0.34 * ${amount.toFixed(2)}, 0.04, 1.0 );`)
+  }
+  m.customProgramCacheKey = () => `wear${amount}`
+}
+
 /** The shop's ceiling light has no walls to stop it, so anything outdoors has to ignore it. */
 export function ignoreShopLight(...materials: THREE.Material[]) {
   const chunk = THREE.ShaderChunk.lights_fragment_begin.replace('( NUM_DIR_LIGHTS > 0 )', '0')

@@ -1,6 +1,6 @@
-import { UPGRADES, type UpgradeId } from './data'
+import { DECOR, FLAVOURS, LOCKED, UPGRADES, product, type DecorId, type ProductId, type UpgradeId } from './data'
 import type { Shift } from './game'
-import { REGULARS, type RegularId } from './story'
+import { REGULARS, perRegular, type RegularId } from './story'
 
 /** Progress between nights. */
 export interface Save {
@@ -12,12 +12,18 @@ export interface Save {
   warmth: Record<RegularId, number>
   cat: boolean
   best: number
+  /** New products, decorations owned and on show, and flavours in the book. */
+  goods: ProductId[]
+  decor: DecorId[]
+  shown: DecorId[]
+  tasted: string[]
 }
 
 const KEY = 'ttowa25.save'
 
 export const newSave = (): Save => ({
-  version: 2, night: 1, money: 0, upgrades: [], scenes: { minjae: 0, park: 0, sora: 0 }, warmth: { minjae: 0, park: 0, sora: 0 }, cat: false, best: 0,
+  version: 2, night: 1, money: 0, upgrades: [], scenes: perRegular(() => 0), warmth: perRegular(() => 0), cat: false, best: 0,
+  goods: [], decor: [], shown: [], tasted: [],
 })
 
 const count = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0)
@@ -32,7 +38,12 @@ export function parseSave(raw: string | null): Save {
   save.money = typeof data.money === 'number' && Number.isFinite(data.money) ? Math.floor(data.money) : 0
   save.best = count(data.best)
   save.cat = data.cat === true
-  save.upgrades = UPGRADES.map((u) => u.id).filter((id) => Array.isArray(data.upgrades) && data.upgrades.includes(id))
+  const known = <T>(all: readonly T[], saved: unknown) => all.filter((id) => Array.isArray(saved) && saved.includes(id))
+  save.upgrades = known(UPGRADES.map((u) => u.id), data.upgrades)
+  save.goods = known(LOCKED as ProductId[], data.goods)
+  save.decor = known(DECOR.map((d) => d.id), data.decor)
+  save.shown = known(save.decor, data.shown)
+  save.tasted = known(FLAVOURS.map((f) => f.id), data.tasted)
   for (const id of Object.keys(REGULARS) as RegularId[]) {
     save.scenes[id] = Math.min(REGULARS[id].scenes.length, count(data.scenes?.[id]))
     save.warmth[id] = count(data.warmth?.[id])
@@ -54,25 +65,42 @@ export function afterShift(save: Save, s: Shift): Save {
     night: save.night + 1,
     money: save.money + s.profit,
     scenes: { ...s.scenes },
-    warmth: {
-      minjae: save.warmth.minjae + s.warmth.minjae,
-      park: save.warmth.park + s.warmth.park,
-      sora: save.warmth.sora + s.warmth.sora,
-    },
+    warmth: perRegular((id) => save.warmth[id] + s.warmth[id]),
+    tasted: [...s.tasted],
     cat: save.cat || s.cat === 'friend',
     best: Math.max(save.best, s.profit),
   }
 }
 
-export function buy(save: Save, id: UpgradeId): Save {
-  const u = UPGRADES.find((u) => u.id === id)!
-  if (save.upgrades.includes(id) || save.money < u.price) return save
-  return { ...save, money: save.money - u.price, upgrades: [...save.upgrades, id] }
+export type Purchase = UpgradeId | ProductId | DecorId
+
+export function buy(save: Save, id: Purchase): Save {
+  const add = (list: 'upgrades' | 'goods' | 'decor', price: number): Save =>
+    (save[list] as Purchase[]).includes(id) || save.money < price ? save : { ...save, money: save.money - price, [list]: [...save[list], id] }
+  const upgrade = UPGRADES.find((u) => u.id === id)
+  if (upgrade) return add('upgrades', upgrade.price)
+  const decor = DECOR.find((d) => d.id === id)
+  if (!decor) return add('goods', product(id as ProductId).unlock!)
+  const next = add('decor', decor.price)
+  return next === save ? save : { ...next, shown: [...next.shown, decor.id] }
 }
 
-/** Warm endings need every scene seen and mostly kind replies. */
-export function ending(save: Save, id: RegularId) {
+/** Puts a decoration you own out, or away again. */
+export function arrange(save: Save, id: DecorId): Save {
+  if (!save.decor.includes(id)) return save
+  return { ...save, shown: save.shown.includes(id) ? save.shown.filter((x) => x !== id) : [...save.shown, id] }
+}
+
+/** What a shift needs to know about everything earned so far. */
+export const perks = (save: Save) => ({
+  night: save.night, upgrades: save.upgrades, scenes: save.scenes, cat: save.cat, goods: save.goods, tasted: save.tasted, decor: save.shown.length,
+})
+
+/** Warm endings need every scene so far seen and mostly kind replies. */
+export function ending(save: Save, id: RegularId, later = false) {
   const r = REGULARS[id]
-  const warm = save.scenes[id] >= r.scenes.length && save.warmth[id] >= r.scenes.length * 1.5
-  return warm ? r.ending.warm : r.ending.cool
+  const scenes = later ? r.scenes.length : r.first
+  const warm = save.scenes[id] >= scenes && save.warmth[id] >= scenes * 1.5
+  const text = later ? r.later : r.ending
+  return text && (warm ? text.warm : text.cool)
 }

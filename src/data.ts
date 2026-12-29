@@ -3,7 +3,7 @@ export interface Text { en: string; ko: string }
 export const tx = (en: string, ko: string): Text => ({ en, ko })
 
 export type Pack = 'onigiri' | 'tray' | 'wedge' | 'milk' | 'can' | 'tallcan' | 'pet' | 'soju' | 'pouch' | 'cup' | 'carton' | 'bun' | 'flat'
-export type Fixture = 'cooler' | 'fridge' | 'library' | 'gondolaA' | 'gondolaB'
+export type Fixture = 'cooler' | 'fridge' | 'library' | 'gondolaA' | 'gondolaB' | 'gondolaC'
 export type Art = 'noodles' | 'chips' | 'corn' | 'gummy' | 'seaweed' | 'bread' | 'cake' | 'coffee' | 'barley' | 'hops' | 'none'
 
 /** Variants only change the packaging. Rules, price and stock are per product. */
@@ -20,6 +20,8 @@ export interface Product {
   variants: readonly Variant[]
   fresh?: boolean
   adult?: boolean
+  /** One-off cost of stocking it. Anything without one is on sale from the first night. */
+  unlock?: number
 }
 
 const v = (ko: string, en: string, color: string, accent: string): Variant => ({ ko, en, color, accent })
@@ -59,17 +61,79 @@ export const PRODUCTS = [
     variants: [v('포도젤리', 'Grape', '#5b3a86', '#e9f7c9'), v('복숭아젤리', 'Peach', '#f08f8a', '#fff6ea'), v('청사과젤리', 'Green apple', '#4f9e3a', '#fbffe0')] },
   { id: 'seaweed', name: 'Roasted seaweed', ko: '구운김', price: 1400, pack: 'flat', art: 'seaweed', fixture: 'gondolaB',
     variants: [v('구운김', 'Roasted', '#1f4a33', '#f2dfa0'), v('김치김', 'Kimchi', '#9c2a22', '#ffe6a8')] },
+  { id: 'yakgwa', name: 'Honey yakgwa', ko: '꿀약과', price: 2200, pack: 'carton', art: 'cake', fixture: 'gondolaC', unlock: 18000,
+    variants: [v('꿀약과', 'Honey yakgwa', '#a8641f', '#fff0c9'), v('인삼약과', 'Ginseng yakgwa', '#7d1420', '#f3cf7a')] },
+  { id: 'sweet', name: 'Sweet potato chips', ko: '고구마칩', price: 1900, pack: 'pouch', art: 'chips', fixture: 'gondolaC', unlock: 22000,
+    variants: [v('고구마칩', 'Sweet potato', '#7a3d74', '#ffd98a'), v('자색칩', 'Purple potato', '#4b2f7f', '#f3d9ff')] },
+  { id: 'warmer', name: 'Hand warmer', ko: '손난로', price: 1000, pack: 'flat', art: 'none', fixture: 'gondolaC', unlock: 15000,
+    variants: [v('손난로', 'Hand warmer', '#e2532f', '#ffe9a8'), v('곰손난로', 'Bear warmer', '#8a5a34', '#ffe7b5')] },
+  { id: 'figure', name: 'Mystery figure', ko: '랜덤피규어', price: 5900, pack: 'carton', art: 'none', fixture: 'gondolaC', unlock: 40000,
+    variants: [v('밤고양이', 'Night cats', '#2f3f86', '#ffe45c'), v('라면친구들', 'Noodle pals', '#e4788e', '#fffbe6')] },
 ] as const satisfies readonly Product[]
 
 export type ProductId = (typeof PRODUCTS)[number]['id']
 const BY_ID = new Map<string, Product>(PRODUCTS.map((p) => [p.id, p]))
 export const product = (id: ProductId): Product => BY_ID.get(id)!
+export const LOCKED = PRODUCTS.filter((p) => 'unlock' in p).map((p) => p.id)
 export const FRESH = PRODUCTS.filter((p) => 'fresh' in p).map((p) => p.id)
 
-export type Model = 'minjae' | 'park' | 'sora' | 'suit' | 'dress' | 'blazer' | 'knit' | 'tee'
+/* ---------- The ramyeon library ---------- */
+
+export type Noodle = 'ramyeon' | 'cup'
+export type Taste = 'creamy' | 'sea' | 'rich' | 'saucy'
+/** `v` is the product's variant, so the flavour and its packaging always match. */
+export interface Flavour { id: string; pid: Noodle; v: number; name: Text; spice: number; tastes: Taste[]; note: Text }
+
+const NOODLES: Record<Noodle, [spice: number, tastes: Taste[], en: string, ko: string][]> = {
+  ramyeon: [
+    [3, [], 'The one everybody means when they say ramyeon.', '그냥 라면이라고 하면 다들 이걸 떠올린다.'],
+    [1, [], 'Same comfort, no sweating.', '편안한 맛은 그대로, 땀은 없이.'],
+    [2, ['sea'], 'Smells like a harbour at five in the morning.', '새벽 다섯 시 항구 냄새가 난다.'],
+    [0, ['saucy'], 'Black bean sauce. Do not wear white.', '짜장 소스. 흰옷은 금물.'],
+    [1, ['creamy'], 'Pink, creamy and proud of it.', '분홍색이고 크림 맛이다. 당당하다.'],
+    [1, ['creamy'], 'The cheese melts exactly when you stop waiting.', '기다리기를 포기하면 치즈가 녹는다.'],
+    [1, ['rich'], 'Toasted perilla. Tastes like a grandmother approves.', '볶은 들깨. 할머니가 고개를 끄덕일 맛.'],
+    [0, ['rich'], 'Simmered for hours so you only need three minutes.', '몇 시간을 우려서 삼 분이면 된다.'],
+    [2, ['saucy'], 'The smell leaves with your coat.', '냄새가 외투를 따라 집까지 간다.'],
+    [0, ['sea'], 'Birthday soup, any day of the year.', '생일이 아니어도 괜찮은 미역국.'],
+    [4, [], 'Comes with a free glass of regret.', '후회 한 잔이 따라 나온다.'],
+    [2, ['rich'], 'Safe from vampires until morning.', '아침까지 흡혈귀 걱정은 없다.'],
+  ],
+  cup: [
+    [2, [], 'Sour kimchi and a lid you should not lick.', '새콤한 김치. 뚜껑은 핥지 말 것.'],
+    [0, ['sea'], 'Thick noodles in a quiet broth.', '조용한 국물에 굵은 면.'],
+    [4, ['saucy'], 'The chicken is fictional. The fire is real.', '닭은 없지만 불은 진짜다.'],
+    [2, ['sea'], 'Four tiny shrimp. Everyone counts them.', '작은 새우 네 마리. 다들 세어 본다.'],
+    [2, ['rich'], 'What offices run on after nine.', '아홉 시 이후의 사무실을 움직이는 힘.'],
+    [0, ['creamy'], 'A white soup with no secrets.', '숨기는 것 없는 하얀 국물.'],
+  ],
+}
+export const FLAVOURS: Flavour[] = (['ramyeon', 'cup'] as const).flatMap((pid) => NOODLES[pid].map(([spice, tastes, en, ko], i) => {
+  const variant = PRODUCTS.find((p) => p.id === pid)!.variants[i]
+  return { id: `${pid}${i}`, pid, v: i, name: tx(pid === 'ramyeon' ? `${variant.en} ramyeon` : variant.en, variant.ko), spice, tastes, note: tx(en, ko) }
+}))
+export const flavour = (pid: Noodle, v: number) => FLAVOURS.find((f) => f.pid === pid && f.v === v)!
+export const isNoodle = (pid: ProductId): pid is Noodle => pid === 'ramyeon' || pid === 'cup'
+
+/** Something a customer says they feel like. Any flavour that passes the test is a good answer. */
+export interface Wish { line: Text; test: (f: Flavour) => boolean }
+export const WISHES: Wish[] = [
+  { line: tx("Anything that isn't spicy at all?", '하나도 안 매운 거 있어요?'), test: (f) => f.spice === 0 },
+  { line: tx('Just a tiny bit spicy. One mark, no more.', '아주 살짝만 매운 거요. 고추 한 개까지만요.'), test: (f) => f.spice === 1 },
+  { line: tx('Spicy, but I have work tomorrow.', '맵긴 한데 내일 출근은 할 수 있는 걸로요.'), test: (f) => f.spice === 2 || f.spice === 3 },
+  { line: tx('I want to cry. The hottest one you have.', '울고 싶어요. 제일 매운 걸로 주세요.'), test: (f) => f.spice === 4 },
+  { line: tx('Something creamy. It was that kind of day.', '크림 같은 맛이요. 그런 하루였거든요.'), test: (f) => f.tastes.includes('creamy') },
+  { line: tx('I feel like something from the sea.', '바다 맛이 나는 게 당기네요.'), test: (f) => f.tastes.includes('sea') },
+  { line: tx('A deep, rich broth, please.', '국물이 진한 걸로 추천해 주세요.'), test: (f) => f.tastes.includes('rich') },
+  { line: tx('Not soup. Something with sauce.', '국물 말고 비벼 먹는 거요.'), test: (f) => f.tastes.includes('saucy') },
+]
+/** Money for filling in the flavour book. */
+export const BOOK_REWARDS: Record<number, number> = { 6: 10000, 12: 20000, 18: 50000 }
+
+export type Model = 'minjae' | 'park' | 'sora' | 'okja' | 'child' | 'suit' | 'dress' | 'blazer' | 'knit' | 'tee'
 
 export interface CustomerType {
-  id: 'office' | 'neighbour' | 'student' | 'taxi'
+  id: 'office' | 'neighbour' | 'student' | 'taxi' | 'granny' | 'child'
   label: Text
   models: Model[]
   speed: number
@@ -85,7 +149,7 @@ export interface CustomerType {
 export const CUSTOMERS: CustomerType[] = [
   {
     id: 'office', label: tx('Office worker', '직장인'), models: ['suit', 'blazer'], speed: 1.2, patience: 1.1, young: false,
-    likes: ['ramyeon', 'tea', 'choco', 'dosirak', 'milk', 'beer', 'soju', 'coffee'], staysChance: 0.7, cashChance: 0.2,
+    likes: ['ramyeon', 'tea', 'choco', 'dosirak', 'milk', 'beer', 'soju', 'coffee', 'yakgwa', 'warmer'], staysChance: 0.7, cashChance: 0.2,
     hello: [tx('Team dinner. Third round. I escaped.', '회식 3차에서 도망 나왔어요.'), tx('Do I look sober? Be honest.', '저 멀쩡해 보여요? 솔직하게요.'), tx('Just these, please.', '이것만 주세요.')],
     chat: [
       tx('My boss sang four songs. Four. Nobody asked.', '부장님이 네 곡이나 부르셨어요. 아무도 안 시켰는데.'),
@@ -95,7 +159,7 @@ export const CUSTOMERS: CustomerType[] = [
   },
   {
     id: 'neighbour', label: tx('Neighbour', '동네 주민'), models: ['knit', 'dress'], speed: 1.15, patience: 1, young: true,
-    likes: ['sandwich', 'milk', 'bread', 'seaweed', 'tea', 'cup', 'jelly', 'beer'], staysChance: 0.45, cashChance: 0.35,
+    likes: ['sandwich', 'milk', 'bread', 'seaweed', 'tea', 'cup', 'jelly', 'beer', 'sweet', 'warmer', 'yakgwa'], staysChance: 0.45, cashChance: 0.35,
     hello: [tx("Couldn't sleep. Is it always this bright in here?", '잠이 안 와서요. 여긴 항상 이렇게 밝아요?'), tx('Oh good, you are open.', '다행이다, 열려 있네요.')],
     chat: [
       tx('My upstairs neighbour is learning the drums. At midnight.', '윗집이 드럼을 배우나 봐요. 자정에요.'),
@@ -105,7 +169,7 @@ export const CUSTOMERS: CustomerType[] = [
   },
   {
     id: 'student', label: tx('Student', '대학생'), models: ['tee'], speed: 1.45, patience: 0.95, young: true,
-    likes: ['cup', 'ramyeon', 'kimbap', 'chips', 'corn', 'beer', 'soju', 'coffee'], staysChance: 0.8, cashChance: 0.3,
+    likes: ['cup', 'ramyeon', 'kimbap', 'chips', 'corn', 'beer', 'soju', 'coffee', 'figure', 'sweet'], staysChance: 0.8, cashChance: 0.3,
     hello: [tx('Hi… is it still today?', '안녕하세요… 아직 오늘 맞죠?'), tx('Group project. Send help.', '조별 과제예요. 살려 주세요.')],
     chat: [
       tx("I've been reading the same page since nine.", '아홉 시부터 같은 페이지만 보고 있어요.'),
@@ -121,14 +185,57 @@ export const TAXI: CustomerType = {
   hello: [tx('Working hard tonight, eh?', '오늘도 고생이 많네.')], chat: [],
 }
 
+export const GRANNY: CustomerType = {
+  id: 'granny', label: tx('Laundry owner', '빨래방 할머니'), models: ['okja'], speed: 0.95, patience: 1.3, young: false,
+  likes: ['tea', 'bread', 'milk'], staysChance: 1, cashChance: 0.8,
+  hello: [tx('Just a little something.', '조금만 살게.')], chat: [],
+}
+export const CHILD: CustomerType = {
+  id: 'child', label: tx('Child', '아이'), models: ['child'], speed: 1.3, patience: 1, young: true,
+  likes: ['jelly'], staysChance: 0, cashChance: 0, hello: [tx('Hello.', '안녕하세요.')], chat: [],
+}
+
+/** Parts of the store, named as they are on the signs. */
+export const AREAS: Record<Fixture, Text> = {
+  cooler: tx('Fresh food, along the back', '안쪽 신선식품'),
+  fridge: tx('Drinks, back right', '오른쪽 안쪽 음료 냉장고'),
+  library: tx('Ramyeon Library, left wall', '왼쪽 벽 라면 도서관'),
+  gondolaA: tx('Household and bakery aisle', '생활용품 · 빵 통로'),
+  gondolaB: tx('Snacks and seaweed aisle', '과자 · 김 통로'),
+  gondolaC: tx('Treats aisle, by the window', '창가 쪽 간식 · 젤리 통로'),
+}
+
+/** Things two friends say to each other. Lines take turns, starting with whoever is paying. */
+export const BANTER: Text[][] = [
+  [tx('You said you had money.', '너 돈 있다며.'), tx('I said I had a card.', '카드 있다고 했지.'), tx('Is there money on it?', '거기 돈은 있어?'), tx("Let's find out together.", '같이 알아보자.')],
+  [tx("I'm only getting one thing.", '나 진짜 하나만 살 거야.'), tx('You said that at the last store.', '아까 그 가게에서도 그랬어.'), tx('And I got one thing. Three times.', '그래서 하나씩 세 번 샀잖아.')],
+  [tx('Is it a date if we eat ramyeon here?', '여기서 라면 먹으면 데이트야?'), tx('You brought a coupon.', '너 쿠폰 가져왔잖아.'), tx('So… a good date.', '그럼… 알뜰한 데이트네.')],
+  [tx('Should we wake the others?', '다른 애들도 깨울까?'), tx('Then we have to share.', '그럼 나눠 먹어야 돼.'), tx('Let them sleep.', '푹 자게 두자.')],
+  [tx('Smell that. Somebody made ramyeon.', '이 냄새. 누가 라면 끓였어.'), tx('We just had dinner.', '우리 방금 저녁 먹었어.'), tx('That was an hour ago. I was younger then.', '한 시간 전이잖아. 그땐 어렸지.')],
+  [tx('The clerk looks tired.', '알바님 피곤해 보인다.'), tx('Be nice. Bring the basket back.', '착하게 굴자. 바구니도 갖다 놓고.')],
+]
+
 export type UpgradeId = 'tank' | 'burner' | 'table' | 'trolley' | 'speaker' | 'sign'
 export const UPGRADES: { id: UpgradeId; name: Text; note: Text; price: number }[] = [
   { id: 'tank', name: tx('Bigger water tank', '대용량 물통'), note: tx('The cooker holds 8 servings instead of 4.', '조리기 물이 4인분에서 8인분으로 늘어나요.'), price: 20000 },
   { id: 'trolley', name: tx('Double boxes', '두 배 상자'), note: tx('Each stock box holds 10 items instead of 6.', '상자 하나에 6개 대신 10개가 들어 있어요.'), price: 25000 },
-  { id: 'speaker', name: tx('Soft music', '잔잔한 음악'), note: tx('People wait 25% longer before losing patience.', '손님들이 25% 더 오래 기다려 줘요.'), price: 25000 },
+  { id: 'speaker', name: tx('Proper speakers', '좋은 스피커'), note: tx('Fuller music. People wait 25% longer before losing patience.', '음악이 풍성해져요. 손님들이 25% 더 오래 기다려 줘요.'), price: 25000 },
   { id: 'burner', name: tx('Induction burners', '인덕션 화구'), note: tx('Ramyeon cooks in 6 seconds instead of 9.', '라면이 9초 대신 6초 만에 끓어요.'), price: 30000 },
   { id: 'table', name: tx('Second outdoor table', '야외 테이블 추가'), note: tx('Two more seats under a parasol.', '파라솔 아래 두 자리가 더 생겨요.'), price: 35000 },
   { id: 'sign', name: tx('Brighter sign', '더 밝은 간판'), note: tx('About a quarter more customers.', '손님이 4분의 1쯤 늘어나요.'), price: 40000 },
+]
+
+export type DecorId = 'lights' | 'plants' | 'lanterns' | 'neon' | 'bear' | 'fish' | 'photos' | 'catbed'
+/** Decorations can be shown or put away. Each one on show makes people arrive a little happier. */
+export const DECOR: { id: DecorId; name: Text; note: Text; price: number }[] = [
+  { id: 'plants', name: tx('Potted plants', '화분'), note: tx('Something green by the window and the door.', '창가와 문 옆에 초록색을 조금.'), price: 8000 },
+  { id: 'lights', name: tx('String lights', '전구 장식'), note: tx('Warm bulbs along the front window.', '앞 유리창을 따라 켜지는 따뜻한 전구.'), price: 12000 },
+  { id: 'photos', name: tx('Photo wall', '사진 벽'), note: tx('Snapshots of the people who stay.', '머물다 간 사람들의 사진.'), price: 12000 },
+  { id: 'catbed', name: tx('Cat cushion', '고양이 방석'), note: tx('For whoever has decided to live here.', '여기 살기로 한 누군가를 위해.'), price: 15000 },
+  { id: 'bear', name: tx('Giant bear', '커다란 곰인형'), note: tx('Takes a corner of the window. Never buys anything.', '창가 한쪽을 차지한다. 아무것도 사지 않는다.'), price: 18000 },
+  { id: 'lanterns', name: tx('Paper lanterns', '한지 등'), note: tx('Soft round lights above the seats.', '자리 위에 걸린 은은한 등.'), price: 22000 },
+  { id: 'neon', name: tx('Neon sign', '네온사인'), note: tx('"One more bowl" in pink light.', '분홍빛 "한 그릇 더".'), price: 28000 },
+  { id: 'fish', name: tx('Goldfish tank', '금붕어 어항'), note: tx('Two goldfish: Soup and Noodle.', '금붕어 두 마리, 국물이와 면발이.'), price: 32000 },
 ]
 
 export const WON = (n: number) => `${n < 0 ? '−' : ''}₩${Math.abs(n).toLocaleString('en-US')}`
@@ -149,6 +256,11 @@ export const RULES = {
   cookSeconds: 9,
   eatSeconds: 22,
   startMood: 80,
+  /** Extra starting mood for each decoration on show. */
+  decorMood: 1.5,
+  askSeconds: 32,
+  napSeconds: 80,
+  tip: 500,
   parcelFee: 3500,
   /** Alcohol may be sold from 1 January of the year someone turns 19. */
   gameYear: 2026,

@@ -1,11 +1,11 @@
 import * as THREE from 'three'
 import { Builder, ignoreShopLight } from './build'
 import type { Model } from './data'
-import { canvasTexture } from './paint'
+import { canvasTexture, shade } from './paint'
 
-export type Motion = 'walk' | 'idle' | 'look' | 'sit' | 'talk' | 'drunk' | 'phone' | 'take'
-type Face = 'calm' | 'blink' | 'happy' | 'worried' | 'cross' | 'sleepy' | 'talk' | 'chew'
-type Part = 'head' | 'torso' | 'armL' | 'armR' | 'legL' | 'legR' | 'sticks' | 'phone'
+export type Motion = 'walk' | 'idle' | 'look' | 'sit' | 'talk' | 'drunk' | 'phone' | 'take' | 'rest' | 'sleep' | 'cry'
+type Face = 'calm' | 'blink' | 'happy' | 'worried' | 'cross' | 'sleepy' | 'talk' | 'chew' | 'cry'
+type Part = 'head' | 'torso' | 'armL' | 'armR' | 'legL' | 'legR' | 'sticks' | 'phone' | 'bag'
 type Shapes = Record<Part, THREE.BufferGeometry>
 
 // Metres, before each person's own scale.
@@ -17,7 +17,8 @@ const R = 0.255
 
 /* ---------- Faces ---------- */
 
-const FACES: Face[] = ['calm', 'blink', 'happy', 'worried', 'cross', 'sleepy', 'talk', 'chew']
+const FACES: Face[] = ['calm', 'blink', 'happy', 'worried', 'cross', 'sleepy', 'talk', 'chew', 'cry']
+const FACE_ROWS = 3
 
 function drawFace(g: CanvasRenderingContext2D, face: Face, lashes: boolean) {
   const ink = '#2b1c18'
@@ -27,14 +28,19 @@ function drawFace(g: CanvasRenderingContext2D, face: Face, lashes: boolean) {
   for (const s of [-1, 1]) {
     const x = 128 + s * 43
     const blush = g.createRadialGradient(128 + s * 68, 139, 1, 128 + s * 68, 139, 20)
-    const warm = face === 'happy' || face === 'sleepy' ? 0.62 : 0.4
+    const warm = face === 'happy' || face === 'sleepy' || face === 'cry' ? 0.62 : 0.4
     blush.addColorStop(0, `rgba(238,104,92,${warm})`)
     blush.addColorStop(1, 'rgba(238,104,92,0)')
     g.fillStyle = blush
     g.fillRect(128 + s * 68 - 22, 117, 44, 44)
     g.fillStyle = ink
     if (face === 'happy') line(6.5, () => g.arc(x, 121, 14, Math.PI * 1.12, Math.PI * 1.88))
-    else if (face === 'blink') line(6, () => g.arc(x, 105, 14, Math.PI * 0.15, Math.PI * 0.85))
+    else if (face === 'cry') {
+      line(6.5, () => g.arc(x, 105, 14, Math.PI * 0.15, Math.PI * 0.85))
+      g.fillStyle = '#8fd0f5'
+      g.beginPath(); g.ellipse(x + s * 9, 136, 5.5, 13, 0, 0, 7); g.fill()
+      g.fillStyle = ink
+    } else if (face === 'blink') line(6, () => g.arc(x, 105, 14, Math.PI * 0.15, Math.PI * 0.85))
     else {
       const low = face === 'sleepy'
       g.save()
@@ -47,7 +53,7 @@ function drawFace(g: CanvasRenderingContext2D, face: Face, lashes: boolean) {
       if (low) line(6, () => { g.moveTo(x - 14, 113); g.lineTo(x + 14, 113) })
     }
     if (lashes) line(4, () => { g.moveTo(x + s * 12, 103); g.lineTo(x + s * 21, 97) })
-    const [inner, outer] = face === 'worried' ? [77, 85] : face === 'cross' ? [88, 79] : face === 'happy' ? [77, 78] : [81, 81]
+    const [inner, outer] = face === 'worried' || face === 'cry' ? [77, 85] : face === 'cross' ? [88, 79] : face === 'happy' ? [77, 78] : [81, 81]
     g.globalAlpha = 0.8
     line(5, () => { g.moveTo(x - s * 11, inner); g.quadraticCurveTo(x, Math.min(inner, outer) - 3, x + s * 11, outer) })
     g.globalAlpha = 1
@@ -56,6 +62,7 @@ function drawFace(g: CanvasRenderingContext2D, face: Face, lashes: boolean) {
   g.strokeStyle = g.fillStyle = mouth
   if (face === 'talk') { g.beginPath(); g.ellipse(128, 145, 9, 10, 0, 0, 7); g.fill(); g.fillStyle = '#e8837b'; g.beginPath(); g.ellipse(128, 151, 6, 4, 0, 0, 7); g.fill() }
   else if (face === 'happy') { g.beginPath(); g.arc(128, 137, 15, 0, Math.PI); g.closePath(); g.fill(); g.fillStyle = '#e8837b'; g.beginPath(); g.ellipse(128, 148, 8, 4, 0, 0, 7); g.fill() }
+  else if (face === 'cry') { g.beginPath(); g.ellipse(128, 148, 10, 8, 0, 0, 7); g.fill() }
   else if (face === 'worried' || face === 'cross') line(5, () => g.arc(128, 153, 10, Math.PI * 1.15, Math.PI * 1.85))
   else if (face === 'chew') { line(5, () => { g.moveTo(120, 145); g.quadraticCurveTo(124, 141, 128, 145); g.quadraticCurveTo(132, 149, 136, 145) }) }
   else if (face === 'sleepy') line(4.5, () => { g.moveTo(121, 145); g.lineTo(135, 145) })
@@ -65,10 +72,10 @@ function drawFace(g: CanvasRenderingContext2D, face: Face, lashes: boolean) {
 /** Every expression sits in one picture, and a person changes face by swapping which part of it they show. */
 function faceKit() {
   const cell = 256
-  const map = canvasTexture(cell * 4, cell * 4, (g) => {
+  const map = canvasTexture(cell * 4, cell * FACE_ROWS * 2, (g) => {
     for (const lashes of [0, 1]) FACES.forEach((face, i) => {
       g.save()
-      g.translate((i % 4) * cell, (Math.floor(i / 4) + lashes * 2) * cell)
+      g.translate((i % 4) * cell, (Math.floor(i / 4) + lashes * FACE_ROWS) * cell)
       g.beginPath(); g.rect(1, 1, cell - 2, cell - 2); g.clip()
       g.scale(1, 1.2)
       drawFace(g, face, !!lashes)
@@ -78,7 +85,7 @@ function faceKit() {
   const patches = [0, 1].map((lashes) => Object.fromEntries(FACES.map((face, i) => {
     const geo = new THREE.SphereGeometry(R * 1.004, 20, 16, Math.PI / 2 - 0.9, 1.8, Math.PI / 2 - 0.75, 1.5).scale(1.06, 0.98, 1)
     const uv = geo.attributes.uv
-    for (let k = 0; k < uv.count; k++) uv.setXY(k, ((i % 4) + uv.getX(k)) / 4, 1 - (Math.floor(i / 4) + lashes * 2 + 1 - uv.getY(k)) / 4)
+    for (let k = 0; k < uv.count; k++) uv.setXY(k, ((i % 4) + uv.getX(k)) / 4, 1 - (Math.floor(i / 4) + lashes * FACE_ROWS + 1 - uv.getY(k)) / (FACE_ROWS * 2))
     return [face, geo]
   })) as unknown as Record<Face, THREE.BufferGeometry>)
   return { map, patches }
@@ -137,14 +144,17 @@ interface Style {
   shoes: string
   sleeve?: string[]
   lashes?: boolean
-  bare?: boolean
   tall?: number
+  /** Head size compared with everyone else's. */
+  headSize?: number
   torso: (t: Tailor, top: string) => void
   head: (t: Tailor, hair: string, top: string) => void
 }
 
 const SKIN = ['#f3cbaa', '#efc09b', '#e3ac82']
 const DARK = ['#2a1e1a', '#3b2820', '#1f1a1c']
+
+const shadeOf = (c: string, i: number) => shade(c, [0.08, -0.06, 0][i % 3])
 
 interface Cut { front: number; side: number; back: number; grow?: number; tips?: number; count?: number; sweep?: number; part?: number }
 
@@ -234,6 +244,52 @@ const STYLES: Record<Model, Style> = {
       for (const s of [-1, 1]) t.ball(hair, 0.12, s * 0.2, HEAD - 0.12, -0.03, [0.6, 1.05, 1.15])
       t.ball(hair, 0.22, 0, HEAD - 0.09, -0.09, [1.12, 0.9, 0.85])
       t.box('#f2b632', 0.055, 0.016, 0.016, 0.215, HEAD + 0.09, 0.15, 0.007, { ry: 1, rz: 0.4 })
+    },
+  },
+  okja: {
+    skin: ['#e6b48e'], hair: ['#bdb7b1'], top: ['#7b4f74'], legs: '#5d5468', shoes: '#8a4a3c', tall: 0.9,
+    torso: (t) => {
+      // A quilted flower-print vest over a jumper
+      t.layer('#c9566e', -0.05, 0.49, 0.018, Math.PI, Math.PI * 2 - 0.5)
+      for (let i = 0; i < 26; i++) {
+        const [a, y] = [0.4 + (i % 13) * 0.44, 0.03 + (i % 5) * 0.092 + (i > 12 ? 0.04 : 0)]
+        const r = girth(y) + 0.02
+        t.ball(['#ffe3c0', '#f7b7c4', '#fff6e6'][i % 3], 0.017, Math.sin(a) * r, y, Math.cos(a) * r * DEPTH, [1, 1, 1], {}, 7)
+      }
+      t.geo('#7b4f74', new THREE.TorusGeometry(0.092, 0.022, 8, 20).scale(1.08, 1, 1), 0, 0.525, 0.002, { rx: 1.4 })
+      for (const y of [0.14, 0.25, 0.36]) t.ball('#f2dfa0', 0.012, 0, y, girth(y) * DEPTH + 0.012)
+    },
+    head: (t, hair) => {
+      hairShell(t, hair, { front: 48, side: 100, back: 122, grow: 1.05 })
+      // The classic short perm
+      for (let i = 0; i < 44; i++) {
+        const up = 1 - (i / 44) * 1.25
+        const a = i * 2.4
+        const ring = Math.sqrt(Math.max(0, 1 - up * up))
+        const [x, z] = [Math.sin(a) * ring, Math.cos(a) * ring]
+        if (z > 0.55 && up < 0.62) continue
+        t.ball(shadeOf(hair, i), 0.066, x * R * 1.07, HEAD + up * R * 1.02 + 0.012, z * R * 1.03 - 0.008, [1, 0.9, 1], {}, 9)
+      }
+      for (const s of [-1, 1]) t.geo('#b98f3a', new THREE.TorusGeometry(0.046, 0.005, 7, 20), s * 0.082, HEAD - 0.02, 0.263, { ry: s * 0.27 })
+      t.box('#b98f3a', 0.05, 0.007, 0.007, 0, HEAD - 0.008, 0.275, 0.002)
+    },
+  },
+  child: {
+    skin: ['#f6d0b0'], hair: ['#2f211c'], top: ['#f4c62f'], legs: '#5b83b8', shoes: '#e8552b', lashes: true, tall: 0.64, headSize: 1.12,
+    torso: (t, top) => {
+      // Yellow raincoat with the hood down
+      t.layer(top, -0.2, 0.52, 0.02, 0, Math.PI * 2, 0.07)
+      t.layer('#e0ae1c', -0.2, -0.17, 0.024, 0, Math.PI * 2, 0.07)
+      t.geo('#e0ae1c', new THREE.TorusGeometry(0.115, 0.045, 9, 20).scale(1.08, 1, 1), 0, 0.52, -0.028, { rx: 1.25 })
+      for (const y of [0.08, 0.22, 0.36]) t.ball('#ffffff', 0.016, 0, y, girth(y) * DEPTH + 0.014, [1, 1, 0.5])
+      t.box('#e0ae1c', 0.09, 0.07, 0.02, 0.1, 0.02, 0.185, 0.01, { ry: 0.5 })
+    },
+    head: (t, hair) => {
+      hairShell(t, hair, { front: 63, side: 96, back: 118, grow: 1.07, tips: 5, count: 7 })
+      for (const s of [-1, 1]) {
+        t.ball(hair, 0.085, s * 0.2, HEAD + 0.2, -0.03, [1, 0.95, 1])
+        t.geo('#e8552b', new THREE.TorusGeometry(0.05, 0.016, 8, 16), s * 0.165, HEAD + 0.165, -0.02, { rx: Math.PI / 2, rz: s * -0.7 })
+      }
     },
   },
   suit: {
@@ -387,6 +443,11 @@ export class Cast {
       armL: arm(), armR: arm(), legL: leg(), legR: leg(),
       sticks: cut((t) => { for (const x of [-0.009, 0.009]) t.box('#c99a5e', 0.007, 0.007, 0.24, x, -0.345, 0.1, 0.002, { ry: x * 5, rx: 0.5 }) }),
       phone: cut((t) => { t.box('#1d2026', 0.075, 0.012, 0.14, 0, -0.372, 0.035, 0.005, { rx: 0.5 }); t.box('#a9d4ff', 0.064, 0.003, 0.124, 0, -0.3655, 0.0385, 0.001, { rx: 0.5 }) }),
+      bag: cut((t) => {
+        t.geo('#fbfaf5', new THREE.CylinderGeometry(0.075, 0.1, 0.2, 14).scale(1, 1, 0.6), 0.01, -0.5, 0)
+        t.geo('#e8552b', new THREE.CylinderGeometry(0.0855, 0.093, 0.055, 14).scale(1.01, 1, 0.62), 0.01, -0.5, 0)
+        for (const z of [-0.02, 0.02]) t.geo('#fbfaf5', new THREE.TorusGeometry(0.05, 0.007, 6, 12, Math.PI), 0.01, -0.4, z)
+      }),
     }
     this.wardrobe.set(key, made)
     return made
@@ -397,7 +458,7 @@ export class Cast {
     const scale = 1.07 * (s.tall ?? 1) * (0.975 + (look % 6) * 0.01)
     const [cloth, skin] = [this.cloth.clone(), this.skin.clone()]
     ignoreShopLight(cloth, skin)
-    return new Person(this.shapes(model, look % 3), this.kit.patches[s.lashes ? 1 : 0], cloth, skin, look, scale, this.light)
+    return new Person(this.shapes(model, look % 3), this.kit.patches[s.lashes ? 1 : 0], cloth, skin, look, scale, s.headSize ?? 1, this.light)
   }
 }
 
@@ -410,7 +471,9 @@ export class Person {
   hit = new THREE.Mesh(hitGeometry, hitMaterial)
   private body = new THREE.Group()
   private joints: Record<'torso' | 'head' | 'armL' | 'armR' | 'legL' | 'legR', THREE.Group>
-  private props: Record<'sticks' | 'phone', THREE.Mesh>
+  /** Height of the top of the head in metres. */
+  readonly top: number
+  private props: Record<'sticks' | 'phone' | 'bag', THREE.Mesh>
   private face: THREE.Mesh
   private faces: Record<Face, THREE.BufferGeometry>
   private materials: THREE.MeshStandardMaterial[]
@@ -422,7 +485,8 @@ export class Person {
   private turn = 0
   private feeling = { mood: 80, speaking: false }
 
-  constructor(shapes: Shapes, faces: Record<Face, THREE.BufferGeometry>, cloth: THREE.MeshStandardMaterial, skin: THREE.MeshStandardMaterial, look: number, scale: number, light: { level: number }) {
+  constructor(shapes: Shapes, faces: Record<Face, THREE.BufferGeometry>, cloth: THREE.MeshStandardMaterial, skin: THREE.MeshStandardMaterial, look: number, scale: number, head: number, light: { level: number }) {
+    this.top = scale * (HIP + NECK + HEAD * 2 * 0.87 * head)
     this.light = light
     this.faces = faces
     this.materials = [cloth, skin]
@@ -440,12 +504,14 @@ export class Person {
       legL: joint('legL', this.body, 0.088, HIP), legR: joint('legR', this.body, -0.088, HIP),
     }
     for (const j of Object.values(this.joints)) j.rotation.order = 'YXZ'
-    this.joints.head.scale.setScalar(0.87)
+    this.joints.head.scale.setScalar(0.87 * head)
     this.face = new THREE.Mesh(faces.calm, skin)
     this.face.position.y = HEAD
     this.joints.head.add(this.face)
-    this.props = { sticks: new THREE.Mesh(shapes.sticks, cloth), phone: new THREE.Mesh(shapes.phone, cloth) }
+    this.props = { sticks: new THREE.Mesh(shapes.sticks, cloth), phone: new THREE.Mesh(shapes.phone, cloth), bag: new THREE.Mesh(shapes.bag, cloth) }
     this.joints.armR.add(this.props.sticks, this.props.phone)
+    this.joints.armL.add(this.props.bag)
+    this.props.bag.visible = false
     this.group.scale.setScalar(scale)
     const s = new THREE.Mesh(shadow.geometry, shadow.material)
     s.position.y = 0.014
@@ -453,6 +519,8 @@ export class Person {
     this.hit.visible = false
     this.group.add(this.body, s, this.hit)
   }
+
+  carry(bag: boolean) { this.props.bag.visible = bag }
 
   play(motion: Motion, speed = 1) { this.motion = motion; this.speed = speed }
 
@@ -469,6 +537,9 @@ export class Person {
       case 'phone': return { ...p, armR: -1.12, outR: -0.32, armL: -0.12, nod: 0.3 + Math.sin(t * 0.8) * 0.04, tilt: Math.sin(t * 0.5) * 0.05 }
       case 'drunk': return { ...p, sway: Math.sin(t * 1.3) * 0.11, lean: Math.sin(t * 0.9) * 0.05, nod: 0.12 + Math.sin(t * 1.3 + 1) * 0.1, tilt: Math.sin(t * 1.3 + 0.6) * 0.16 }
       case 'talk': return { ...p, armR: -0.55 + Math.sin(t * 4.2) * 0.3, outR: 0.3, armL: -0.2, bob: Math.abs(Math.sin(t * 4.2)) * 0.012, tilt: Math.sin(t * 2.1) * 0.08, nod: Math.sin(t * 4.2) * 0.05 }
+      case 'rest': return { ...p, legL: -1.42, legR: -1.42, armL: -0.95, outL: -0.1, armR: -0.95, outR: -0.1, lean: 0.08, nod: Math.sin(t * 0.7) * 0.05, tilt: Math.sin(t * 0.5) * 0.1 }
+      case 'sleep': return { ...p, legL: -1.42, legR: -1.42, armL: -1.75, outL: -0.34, armR: -1.75, outR: -0.34, lean: 0.86, nod: 0.28, tilt: 0.34, bob: Math.sin(t * 1.4) * 0.008 }
+      case 'cry': return { ...p, armL: -2.15, outL: -0.42, armR: -2.15, outR: -0.42, lean: 0.1, nod: 0.2 + Math.abs(Math.sin(t * 5)) * 0.06, bob: Math.abs(Math.sin(t * 5)) * 0.008 }
       case 'sit': {
         const bite = this.bite(t)
         return { ...p, legL: -1.42, legR: -1.42, armL: -0.92, outL: -0.12, armR: -0.95 - bite * 1.05, outR: -0.2 - bite * 0.28, lean: 0.06 + bite * 0.05, nod: 0.2 - bite * 0.08 }
@@ -482,6 +553,8 @@ export class Person {
 
   private expression(t: number): Face {
     const { mood, speaking } = this.feeling
+    if (this.motion === 'sleep') return 'blink'
+    if (this.motion === 'cry') return speaking && t % 0.5 < 0.2 ? 'talk' : 'cry'
     if (this.motion === 'drunk' && !speaking) return t % 3.1 < 1.2 ? 'blink' : 'sleepy'
     if (speaking && t % 0.42 < 0.2) return 'talk'
     if (t % 3.7 < 0.13) return 'blink'

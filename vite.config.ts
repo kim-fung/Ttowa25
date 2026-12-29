@@ -3,7 +3,7 @@ import { defineConfig } from 'vite'
 
 // Signs and packaging are painted onto textures once, so their letters must be loaded first.
 // This collects every character the 3D code can paint, to request exactly those font files.
-const painted = readdirSync('src').filter((f) => /^(data|materials|packs|stock|store|street|world)\.ts$/.test(f)).map((f) => readFileSync(`src/${f}`, 'utf8')).join('')
+const painted = readdirSync('src').filter((f) => /^(counter|data|decor|materials|packs|stock|store|street|world)\.ts$/.test(f)).map((f) => readFileSync(`src/${f}`, 'utf8')).join('')
 const glyphs = [...new Set(painted)].filter((c) => c > ' ').sort().join('')
 
 export default defineConfig({

@@ -1,4 +1,4 @@
-import { PRODUCTS, type Fixture, type ProductId } from './data'
+import { PRODUCTS, type Fixture, type Noodle, type ProductId } from './data'
 
 // Metres. +z is the street, -z is the storeroom, +x is the till.
 export interface Rect { x0: number; x1: number; z0: number; z1: number }
@@ -28,6 +28,8 @@ export const STATION = rect(-6, -5.3, -1.4, 1.6)
 export const BINS = rect(-6, -5.5, 2.1, 3.1)
 export const WINDOW_BAR = rect(-5.4, -0.5, 4.05, 4.5)
 export const FREEZER = rect(-0.3, 0.8, 3.8, 4.5)
+/** Beside the window seats, where the giant bear goes. */
+export const CORNER = rect(-6, -5.42, 3.3, 4.5)
 export const RACK = rect(-5.7, -0.4, -8, -7.35)
 export const TABLES = [rect(-3.9, -3.1, 6.2, 7), rect(-6.7, -5.9, 6.6, 7.4)]
 export const PALLET = rect(5, 6, 4.75, 5.5)
@@ -47,7 +49,7 @@ export const WALLS: Rect[] = [
 export const COLLIDERS: Rect[] = [
   ...WALLS,
   COOLER, FRIDGE, LIBRARY, GONDOLA_A, GONDOLA_B, GONDOLA_C, ...ENDS, WALL_RACK, CUP_TABLE, BASKETS, WATER_STACK,
-  COUNTER, BACKBAR, STATION, BINS, WINDOW_BAR, FREEZER, RACK, PALLET, POLE, ...TABLES,
+  COUNTER, BACKBAR, STATION, BINS, WINDOW_BAR, FREEZER, CORNER, RACK, PALLET, POLE, ...TABLES,
   rect(-8, -6.2, -8, 4.6),
   rect(6.2, 8, -8, 4.6),
   rect(0.2, 6.2, -8, -4.7),
@@ -60,6 +62,7 @@ export const FIXTURES: Record<Fixture, { rect: Rect; widths: number[]; from: num
   library: { rect: LIBRARY, widths: [1.752, 1.168], from: 0 },
   gondolaA: { rect: GONDOLA_A, widths: [1.22, 1.22], from: 2.46 },
   gondolaB: { rect: GONDOLA_B, widths: [1.225, 1.225, 1.225, 1.225], from: 0 },
+  gondolaC: { rect: GONDOLA_C, widths: [1.225, 1.225, 1.225, 1.225], from: 0 },
 }
 
 const FACE = { street: 0, till: Math.PI / 2, back: Math.PI, left: -Math.PI / 2 }
@@ -81,6 +84,24 @@ export const SHELVES = Object.fromEntries(
     }),
   ),
 ) as Record<ProductId, Section>
+
+/** One lit box in the ramyeon library, holding one flavour. */
+export interface Cubby { pid: Noodle; v: number; x: number; y: number; z: number }
+export const CUBBY = { w: 0.584, h: 0.29, base: 0.13 }
+/** Top of the tallest machine on the ramyeon counter. */
+export const COOKER_TOP = 1.47
+/** The library carries on above the ramyeon cookers, high enough to clear them. */
+export const UPPER = { z0: STATION.z0 - 0.1, columns: 5, rows: [5, 6] }
+export const CUBBIES: Cubby[] = (() => {
+  const box = (pid: Noodle, v: number, column: number, row: number, z1: number): Cubby => ({ pid, v, x: LIBRARY.x1, y: CUBBY.base + CUBBY.h * row, z: z1 - (column + 0.5) * CUBBY.w })
+  const list: Cubby[] = []
+  // Stepping by five visits all twelve flavours and never puts the same one twice in a row
+  let n = 0
+  for (let c = 0; c < 3; c++) for (let r = 0; r < 7; r++) list.push(box('ramyeon', (n++ * 5) % 12, c, r, LIBRARY.z1))
+  for (let c = 0; c < UPPER.columns; c++) for (const r of UPPER.rows) list.push(box('ramyeon', (n++ * 5) % 12, c, r, UPPER.z0 + UPPER.columns * CUBBY.w))
+  for (let c = 0; c < 2; c++) for (let r = 0; r < 7; r++) list.push(box('cup', (c * 2 + r) % 6, c + 3, r, LIBRARY.z1))
+  return list
+})()
 
 export const QUEUE: Spot[] = [
   { x: 2.5, z: 1.6, face: FACE.till },
@@ -108,6 +129,11 @@ export const SEATS: (Spot & { outside: boolean })[] = [
 /** The last two seats only open with the second outdoor table. */
 export const BASE_SEATS = 5
 export const SEAT_WAIT: Spot = { x: -0.6, z: 2.9, face: FACE.left }
+
+/** Seats close enough for two people who came together. */
+export const SEAT_PAIRS = [[0, 1], [1, 2], [3, 4], [5, 6]]
+/** Where someone stops to ask for directions. */
+export const ASK_SPOT: Spot = { x: 1.1, z: 2.5, face: FACE.till }
 
 export const PUDDLES: Point[] = [{ x: 1.9, z: 3.2 }, { x: 1.55, z: 2.55 }, { x: 2.25, z: 2.7 }]
 export const CRATES: Point[] = [{ x: 3.3, z: 5.25 }, { x: 3.95, z: 5.25 }, { x: 4.6, z: 5.25 }]
@@ -188,6 +214,14 @@ function pop(heap: [number, number][]): number {
     }
   }
   return top
+}
+
+/** Somewhere to stand next to a person at `spot`: behind them if there is room, otherwise beside them. */
+export function beside(spot: Spot): Spot {
+  const [s, c] = [Math.sin(spot.face), Math.cos(spot.face)]
+  const free = [[-s, -c], [c, -s], [-c, s], [s, c]].map(([x, z]) => ({ x: spot.x + x * 0.62, z: spot.z + z * 0.62 })).find((p) => !blocked(p.x, p.z, RADIUS + 0.02))
+  const at = free ?? spot
+  return { ...at, face: free ? Math.atan2(spot.x - at.x, spot.z - at.z) : spot.face }
 }
 
 /** A* over a coarse grid, then straightened. Returns null when no route exists. */

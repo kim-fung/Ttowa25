@@ -1,21 +1,28 @@
 import * as THREE from 'three'
 import { Builder, boxReflections, ignoreShopLight } from './build'
-import { FRESH, PRODUCTS, WON, product, type Fixture, type Product, type ProductId } from './data'
-import type { Action, Customer, Shift } from './game'
-import { BREAKER, BURNERS, CAT, CRATES, DOOR, DROPOFF, FREEZER, PUDDLES, SEATS, SHELVES } from './layout'
+import { Counter } from './counter'
+import { FRESH, PRODUCTS, WON, isNoodle, product, type DecorId, type Fixture, type Product, type ProductId } from './data'
+import { CAT_HOME, Decor } from './decor'
+import type { Action, Customer, Effect, Shift } from './game'
+import { Hands, type Pose } from './hands'
+import { BREAKER, BURNERS, CAT, CRATES, CUBBIES, CUBBY, DOOR, DROPOFF, PUDDLES, SEATS, SHELVES } from './layout'
 import { makeMaterials, surfacesReady, type Materials } from './materials'
 import { PALETTE, canvasTexture, lottery, text } from './paint'
 import { Cast, type Motion, type Person } from './people'
 import { Stock } from './stock'
-import { buildStore, cartonFace, crateSpot } from './store'
-import { buildStreet, type Street } from './street'
+import { CRATE, buildStore, carton, cartonFace, crateSpot } from './store'
+import { buildStreet, type Street, type Weather } from './street'
 
-const COOKED = ['ramyeon', 'cup']
-const TAG_ROWS = 8
+const TAG_ROWS = Math.ceil(PRODUCTS.length / 2)
 /** How much of the shop's light is even glow. The rest comes from the ceiling and casts shadows. */
 const GLOW = 0.64
 
-interface Guest { person: Person; meal: THREE.Group; fed: string }
+interface Guest { person: Person; meal: THREE.Group; fed: string; stayed: boolean }
+
+/** Sitting at a table or the window, whether or not they are eating. */
+const seated = (c: Customer) => c.seat >= 0 && !c.moving && ['eating', 'asleep', 'follow'].includes(c.phase)
+/** People who want something from the clerk turn towards them. */
+const ASKING = ['ask', 'where', 'lost']
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 
@@ -29,8 +36,9 @@ export class World {
   private cast: Cast
   private targets: THREE.Object3D[] = []
   private guests = new Map<number, Guest>()
-  private counter = new THREE.Group()
-  private counterKey = ''
+  private counter: Counter
+  private decor: Decor
+  private hands: Hands
   private tags = document.createElement('canvas')
   private tagTexture = new THREE.CanvasTexture(this.tags)
   private tagKey = ''
@@ -47,17 +55,17 @@ export class World {
   private breaker = { lever: new THREE.Group(), lamp: new THREE.MeshBasicMaterial() }
   private cat = new THREE.Group()
   private catTail!: THREE.Object3D
-  private till!: { g: CanvasRenderingContext2D; texture: THREE.CanvasTexture; shown: string }
-  private hand = new THREE.Group()
   private handKey = ''
   private handMaterials: THREE.MeshStandardMaterial[] = []
+  private armful!: THREE.Object3D
+  private newCartons = new Map<ProductId, THREE.Object3D>()
   private bowl!: THREE.Group
   private level = 1
   private lamps: { light: THREE.PointLight; power: number; inside: boolean }[] = []
   private ceiling: THREE.DirectionalLight[] = []
   private traffic = { x: 60, wait: 14 }
 
-  constructor(renderer: THREE.WebGLRenderer, camera: THREE.Camera, calm: boolean) {
+  constructor(renderer: THREE.WebGLRenderer, private camera: THREE.PerspectiveCamera, calm: boolean) {
     this.renderer = renderer
     // Fixtures never move, so their shadows are drawn once and again only when shelves change.
     renderer.shadowMap.enabled = true
@@ -69,16 +77,16 @@ export class World {
     buildStore(this.scene, this.m)
     this.street = buildStreet(this.scene, this.m, calm)
     this.stock = new Stock(this.scene, this.m.env.inside)
+    this.counter = new Counter(this.scene, this.m, (pid, v) => this.pack(pid, v), calm)
+    this.decor = new Decor(this.scene, this.m)
+    this.hands = new Hands(this.m.env.inside, calm)
     this.shelfTags()
     this.frontDoors()
     this.cooking()
     this.tables()
     this.jobs()
     this.buildCat()
-    this.scene.add(this.counter)
-    this.hand.position.set(0.02, -0.5, -0.8)
-    this.hand.rotation.set(0.3, 0, 0)
-    camera.add(this.hand)
+    camera.add(this.hands.group)
     this.scene.add(camera)
   }
 
@@ -93,14 +101,16 @@ export class World {
     const { inside, outside, glassIn, glassOut, storeCentre, roadCentre } = this.m
     const showing = [glassIn, glassOut]
     for (const g of showing) g.visible = false
+    this.hands.group.visible = false
     this.stock.show(Object.fromEntries(PRODUCTS.map((p) => [p.id, 12])) as Record<ProductId, number>)
     this.renderer.shadowMap.needsUpdate = true
     const store = pmrem.fromScene(this.scene, 0, 0.05, 90, { size: 512, position: storeCentre }).texture
     const road = pmrem.fromScene(this.scene, 0, 0.05, 90, { size: 512, position: roadCentre }).texture
     for (const g of showing) g.visible = true
+    this.hands.group.visible = true
     pmrem.dispose()
     // Only mirror-like surfaces use the photographs. Everything else keeps the even studio light.
-    inside.floor.envMap = glassIn.envMap = store
+    inside.floor.envMap = glassIn.envMap = inside.mirror.envMap = inside.steel.envMap = store
     outside.asphalt.envMap = outside.pavement.envMap = glassOut.envMap = road
     for (const p of this.puddles) ((p as THREE.Mesh).material as THREE.MeshStandardMaterial).envMap = store
   }
@@ -161,7 +171,7 @@ export class World {
     this.tagTexture.anisotropy = 8
     const material = new THREE.MeshStandardMaterial({ map: this.tagTexture, roughness: 0.42, envMap: this.m.env.inside })
     this.m.inside.print.userData.tags = material
-    const place: Record<Fixture, [y: number, dz: number, max: number]> = { cooler: [2.13, -0.044, 1.15], fridge: [2.14, -0.014, 0.6], library: [2.262, 0.03, 0.92], gondolaA: [1.61, -0.03, 1.02], gondolaB: [1.61, -0.03, 1.02] }
+    const place: Record<Fixture, [y: number, dz: number, max: number]> = { cooler: [2.13, -0.044, 1.15], fridge: [2.14, -0.014, 0.6], library: [2.262, 0.03, 0.92], gondolaA: [1.61, -0.03, 1.02], gondolaB: [1.61, -0.03, 1.02], gondolaC: [1.61, -0.03, 1.02] }
     const b = new Builder()
     PRODUCTS.forEach((p: Product, i) => {
       const s = SHELVES[p.id as ProductId]
@@ -176,6 +186,8 @@ export class World {
       const back = p.fixture.startsWith('gondola') ? 0.16 : 0.24
       this.target({ t: 'shelf', pid: p.id as ProductId }, s.width * 0.98, 2.1, back * 2, s.x - nx * (back - 0.03), 1.1, s.z - nz * (back - 0.03)).rotation.y = s.turn
     })
+    // One target per flavour, just in front of the shelf it belongs to
+    for (const c of CUBBIES) this.target({ t: 'flavour', pid: c.pid, v: c.v }, 0.2, CUBBY.h - 0.01, CUBBY.w - 0.01, c.x - 0.05, c.y + CUBBY.h / 2 - 0.02, c.z)
     b.flush(this.scene)
     const map = canvasTexture(320, 96, (g, w, h) => {
       g.fillStyle = '#c0281c'
@@ -192,12 +204,13 @@ export class World {
   }
 
   private drawTags(s: Shift) {
-    const key = s.promos.join()
+    const key = [...s.promos, ...s.products.map((p) => p.id)].join()
     if (key === this.tagKey) return
     this.tagKey = key
     const g = this.tags.getContext('2d')!
     PRODUCTS.forEach((p, i) => {
       const promo = s.isPromo(p.id)
+      const soon = !s.onSale(p.id)
       g.save()
       g.translate((i % 2) * 640, Math.floor(i / 2) * 128)
       g.fillStyle = promo ? PALETTE.persimmon : '#fffaf0'
@@ -205,6 +218,12 @@ export class World {
       g.fillStyle = promo ? '#ffd75a' : PALETTE.persimmon
       g.fillRect(0, 118, 640, 10)
       const ink = promo ? '#fff6e6' : '#22304f'
+      if (soon) {
+        // Until it is bought, the space just carries the store's stripes
+        for (const [y, h, c] of [[22, 40, PALETTE.persimmon], [66, 12, '#f4a259'], [84, 16, '#27406e']] as const) { g.fillStyle = c; g.fillRect(0, y, 640, h) }
+        g.restore()
+        return
+      }
       text(g, p.ko, 22, 42, 58, ink, { align: 'left', max: 360 })
       text(g, p.name, 22, 92, 32, ink, { align: 'left', max: 360 })
       text(g, WON(p.price), 618, promo ? 92 : 60, promo ? 36 : 56, ink, { align: 'right', max: 220 })
@@ -267,21 +286,10 @@ export class World {
       this.spills.push(this.splash(-5.52, 1.024, z, 0.2, 60 + i, new THREE.MeshStandardMaterial({ color: '#7d2410', roughness: 0.16, envMap: this.m.env.inside, envMapIntensity: 0.6 })))
       this.target({ t: 'burner', i }, 0.8, 0.5, 0.8, -5.6, 1.15, z)
     })
-    this.waterLevel = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.44, 0.07), new THREE.MeshBasicMaterial({ color: '#63bdea' }))
-    this.waterLevel.position.set(-5.56, 1.26, 0.1)
+    this.waterLevel = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.36, 0.07), new THREE.MeshBasicMaterial({ color: '#63bdea' }))
+    this.waterLevel.position.set(-5.56, 1.22, 0.1)
     this.scene.add(this.waterLevel)
-    this.target({ t: 'water' }, 0.55, 0.95, 0.62, -5.68, 1.3, 0.1)
-
-    const canvas = document.createElement('canvas')
-    canvas.width = 384
-    canvas.height = 256
-    const texture = new THREE.CanvasTexture(canvas)
-    texture.colorSpace = THREE.SRGBColorSpace
-    this.till = { g: canvas.getContext('2d')!, texture, shown: '?' }
-    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.44, 0.285), new THREE.MeshBasicMaterial({ map: texture, toneMapped: false }))
-    screen.position.set(3.737, 1.284, 2.75)
-    screen.rotation.set(-0.12, Math.PI / 2, 0, 'YXZ')
-    this.scene.add(screen)
+    this.target({ t: 'water' }, 0.55, 0.6, 0.62, -5.68, 1.21, 0.1)
     this.target({ t: 'card' }, 0.34, 0.36, 0.4, 3.56, 1.08, 0.55)
   }
 
@@ -342,10 +350,11 @@ export class World {
       this.target({ t: 'delivery', i }, 0.6, 0.45, 0.5, p.x, 0.22, p.z)
     })
     this.target({ t: 'dropoff' }, 1, 1.3, 1, DROPOFF.x, 0.6, DROPOFF.z)
-    this.hand.userData.crate = crateModel(new THREE.Group(), 0, -0.16, 0)
+    this.armful = crateModel(new THREE.Group(), 0, -0.16, 0)
     PRODUCTS.forEach((p, i) => {
       const s = crateSpot(i)
-      this.target({ t: 'crate', pid: p.id }, 0.86, 0.66, 0.7, s.x, s.y + 0.02, s.z + 0.08)
+      this.target({ t: 'crate', pid: p.id }, CRATE - 0.01, 0.66, 0.7, s.x, s.y + 0.02, s.z + 0.08)
+      if ('unlock' in p) this.newCartons.set(p.id, this.prop(this.scene, 0, 0, 0, (b) => carton(b, this.m, p, s)))
     })
 
     const lever = this.breaker.lever
@@ -391,15 +400,31 @@ export class World {
 
   reset() {
     for (const id of [...this.guests.keys()]) this.dismiss(id)
-    this.counterKey = ''
+    this.counter.reset()
     this.tagKey = ''
     this.traffic = { x: 60, wait: 14 }
   }
 
+  /** Just above someone's head, for speech bubbles. */
   headOf(c: Customer): THREE.Vector3 {
-    const sitting = c.phase === 'eating' && !c.moving
-    return new THREE.Vector3(c.x, sitting && SEATS[c.seat]?.outside ? 1.7 : 1.86, c.z)
+    const lift = seated(c) ? (c.phase === 'asleep' ? -0.12 : SEATS[c.seat].outside ? 0.02 : 0.19) : 0
+    return new THREE.Vector3(c.x, (this.guests.get(c.id)?.person.top ?? 1.6) + lift + 0.12, c.z)
   }
+
+  /** Puts out the chosen decorations and dresses the store for the time of year. */
+  dress(shown: readonly DecorId[], s: Shift) {
+    if (this.decor.show(shown, s.plan.season)) this.renderer.shadowMap.needsUpdate = true
+  }
+
+  /** Plays out something that just happened at the till. */
+  effect(e: Effect, s: Shift) {
+    this.counter.effect(e, s)
+    if (e.name === 'scan') this.hands.play('scan')
+    else if (e.name === 'change') this.hands.play('give')
+  }
+
+  /** Reaches out for whatever was just done. Scans and change have their own movements. */
+  reach(action: Action) { if (action.t !== 'item') this.hands.play(action.t === 'shelf' ? 'place' : action.t === 'card' || action.t === 'flavour' ? 'give' : 'press') }
 
   /** Turning shadows off is the biggest saving on a slow computer. */
   setDetail(high: boolean) {
@@ -408,14 +433,15 @@ export class World {
     this.renderer.shadowMap.needsUpdate = true
   }
 
-  sync(s: Shift, player: { x: number; z: number }, t: number, dt: number) {
-    this.stock.show(s.stock)
+  sync(s: Shift, player: { x: number; z: number; walked: number }, t: number, dt: number, doing: Action | null = null) {
+    this.stock.show(s.stock, (pid) => s.onSale(pid))
     if (this.stock.changed) { this.stock.changed = false; this.renderer.shadowMap.needsUpdate = true }
     this.drawTags(s)
     this.light(s, dt)
     this.syncGuests(s, player, dt)
-    this.syncCounter(s)
-    this.syncHand(s)
+    this.counter.sync(s, dt)
+    this.syncHand(s, player, dt, doing)
+    this.decor.update(t, dt, this.level)
     this.syncTaxi(s, dt)
 
     const near = (p: { x: number; z: number }) => Math.hypot(p.x - 1.9, p.z - DOOR.z) < 1.7
@@ -444,18 +470,24 @@ export class World {
     this.scene.getObjectByName('second-table')!.visible = s.seats.length > 5
     const level = Math.max(0.02, s.water / s.waterMax)
     this.waterLevel.scale.y = level
-    this.waterLevel.position.y = 1.04 + 0.22 * level
+    this.waterLevel.position.y = 1.04 + 0.18 * level
 
     this.breaker.lever.rotation.z = s.power ? 0 : Math.PI
     this.breaker.lamp.color.set(s.power ? '#3dff7a' : Math.sin(t * 7) > 0 ? '#ff2a1c' : '#4a0a06')
     this.cat.visible = s.cat !== 'none'
-    const home = s.cat === 'friend' ? { x: (FREEZER.x0 + FREEZER.x1) / 2 + 0.3, y: 0.836, z: 4.12, ry: Math.PI } : { x: CAT.x, y: 0.005, z: CAT.z, ry: 0.5 }
+    const home = s.cat === 'friend' ? { ...CAT_HOME, y: CAT_HOME.y + (this.decor.has('catbed') ? 0.036 : 0), ry: Math.PI } : { x: CAT.x, y: 0.005, z: CAT.z, ry: 0.5 }
     this.cat.position.set(home.x, home.y, home.z)
     this.cat.rotation.y = home.ry
     this.catTail.rotation.y = Math.sin(t * 1.3) * 0.14
     this.targets.find((x) => x.userData.action.t === 'cat')!.position.set(home.x, home.y + 0.2, home.z)
 
-    this.street.update(dt, s.plan.rain, THREE.MathUtils.smoothstep(s.time / 360, 0.86, 1), this.level)
+    for (const [pid, box] of this.newCartons) box.visible = s.onSale(pid)
+    this.street.update(dt, this.weather(s), THREE.MathUtils.smoothstep(s.time / 360, 0.86, 1), this.level)
+  }
+
+  private weather(s: Shift): Weather {
+    const { season, rain } = s.plan
+    return season === 'snow' || season === 'christmas' ? 'snow' : season === 'spring' ? 'petals' : rain ? 'rain' : 'clear'
   }
 
   /** Power cuts dim the whole store without changing any scene objects. */
@@ -466,8 +498,11 @@ export class World {
     if (Math.abs(goal - this.level) < 0.004) this.level = goal
     const k = this.level * flicker
     const { inside, outside, glassIn } = this.m
-    for (const m of [inside.matte, inside.gloss, inside.steel, inside.oak, inside.floor, inside.print, inside.print.userData.tags, glassIn] as THREE.MeshStandardMaterial[]) m.envMapIntensity = k * GLOW
-    inside.floor.envMapIntensity = glassIn.envMapIntensity = k
+    for (const m of [inside.matte, inside.gloss, inside.steel, inside.oak, inside.floor, inside.print, inside.paper, inside.tiles, inside.print.userData.tags, glassIn] as THREE.MeshStandardMaterial[]) m.envMapIntensity = k * GLOW
+    inside.floor.envMapIntensity = glassIn.envMapIntensity = inside.mirror.envMapIntensity = k
+    inside.steel.envMapIntensity = k * 0.9
+    inside.mist.color.setScalar(0.1 + 0.9 * k)
+    this.hands.setLight(k)
     for (const l of this.ceiling) l.intensity = 1.85 * k
     for (const m of this.handMaterials) m.envMapIntensity = 0.12 + 0.6 * k
     this.stock.setLight(k * GLOW)
@@ -480,7 +515,7 @@ export class World {
 
   /** Everything under the crosshair can change each frame, so targets are gathered on demand. */
   activeTargets(): THREE.Object3D[] {
-    return [...this.targets, ...this.counter.children, ...[...this.guests.values()].map((g) => g.person.hit)]
+    return [...this.targets, ...this.counter.targets, ...[...this.guests.values()].map((g) => g.person.hit)]
   }
 
   private dismiss(id: number) {
@@ -492,8 +527,12 @@ export class World {
 
   private motion(c: Customer, talking: boolean): Motion {
     if (c.moving) return 'walk'
+    if (c.phase === 'follow' && c.seat >= 0) return c.basket.length && !c.speech ? 'sit' : 'rest'
     switch (c.phase) {
-      case 'eating': return 'sit'
+      case 'asleep': return 'sleep'
+      case 'lost': return c.care ? (c.speech ? 'talk' : 'idle') : 'cry'
+      case 'ask': return c.speech ? 'talk' : 'look'
+      case 'eating': return c.speech ? 'rest' : 'sit'
       case 'pick': return 'take'
       case 'cooking': return 'look'
       case 'queue': case 'cook': case 'seat': return c.look % 3 === 0 ? 'phone' : c.type.id === 'office' && c.look % 3 === 1 ? 'drunk' : 'idle'
@@ -508,35 +547,41 @@ export class World {
       if (!g) {
         const person = this.cast.make(c.model, c.look)
         person.hit.userData.action = { t: 'cust', id: c.id } satisfies Action
-        g = { person, meal: new THREE.Group(), fed: '' }
+        g = { person, meal: new THREE.Group(), fed: '', stayed: false }
         this.guests.set(c.id, g)
         this.scene.add(person.group, g.meal)
         person.group.rotation.y = c.heading
       }
       const { person, meal } = g
-      const sitting = c.phase === 'eating' && !c.moving
+      const sitting = seated(c)
+      g.stayed ||= sitting
       person.group.position.set(c.x, 0, c.z)
+      // Nobody wants to see the inside of a head
+      person.group.visible = Math.hypot(player.x - c.x, player.z - c.z) > 0.36
+      person.carry(c.phase === 'leave' && c.served && !g.stayed && c.basket.length > 0)
       const [dx, dz] = [player.x - c.x, player.z - c.z]
+      const heading = ASKING.includes(c.phase) && !c.moving && Math.hypot(dx, dz) < 2.6 ? Math.atan2(dx, dz) : c.heading
       const talking = s.talk?.id === c.id
       // Stools swivel, so whoever sits at the window can turn round to talk.
       const swivel = talking && sitting && !SEATS[c.seat].outside ? THREE.MathUtils.clamp(wrap(Math.atan2(dx, dz) - c.heading), -2, 2) * 0.85 : 0
-      person.group.rotation.y += wrap(c.heading + swivel - person.group.rotation.y) * Math.min(1, dt * (swivel ? 4 : 9))
+      person.group.rotation.y += wrap(heading + swivel - person.group.rotation.y) * Math.min(1, dt * (swivel ? 4 : 9))
       person.play(this.motion(c, talking), c.moving ? c.type.speed / 1.3 : 1)
       person.feel(c.mood, !!c.speech || (talking && s.talk?.stage !== 'replies'))
       const angle = wrap(Math.atan2(dx, dz) - person.group.rotation.y)
-      const attentive = !c.moving && Math.hypot(dx, dz) < 3.2 && Math.abs(angle) < 1.7 && (c.phase === 'till' || c.phase === 'eating' || !!c.speech)
+      const attentive = c.phase !== 'asleep' && !c.moving && Math.hypot(dx, dz) < 3.2 && Math.abs(angle) < 1.7 && (c.phase === 'till' || c.phase === 'eating' || !!c.speech)
       person.update(dt, sitting ? (SEATS[c.seat]?.outside ? 0.02 : 0.19) : 0, attentive ? angle : 0, THREE.MathUtils.clamp((8.5 - c.z) / 4.5, 0.42, 1))
       meal.visible = sitting
-      if (sitting && g.fed !== String(c.seat)) {
-        g.fed = String(c.seat)
+      const plate = `${c.seat}:${c.basket.length}`
+      if (sitting && g.fed !== plate) {
+        g.fed = plate
         meal.clear()
         const at = this.seatTop(c.seat)
         meal.position.set(at.x, at.y, at.z)
         const facing = SEATS[c.seat].face
-        const pids = [...new Set(c.basket.map((i) => i.pid))].sort((a, b) => +COOKED.includes(b) - +COOKED.includes(a)).slice(0, 3)
-        pids.forEach((pid, i) => {
+        const food = c.basket.filter((x, i) => c.basket.findIndex((y) => y.pid === x.pid) === i).sort((a, b) => +isNoodle(b.pid) - +isNoodle(a.pid)).slice(0, 3)
+        food.forEach(({ pid, v }, i) => {
           const spread = [0, 0.2, -0.2][i]
-          const holder = COOKED.includes(pid) ? this.bowl.clone() : this.pack(pid)
+          const holder = isNoodle(pid) ? this.bowl.clone() : this.pack(pid, v)
           holder.position.set(Math.cos(facing) * -spread, 0.002, Math.sin(facing) * spread + (i ? 0.02 : 0))
           holder.rotation.y += facing + Math.PI
           meal.add(holder)
@@ -551,68 +596,24 @@ export class World {
     return new THREE.Mesh(m.geometry, m.material)
   }
 
-  private syncCounter(s: Shift) {
-    const c = s.atTill
-    const key = c ? `${c.id}:${c.parcel}:${c.basket.map((i) => +i.scanned).join('')}` : ''
-    if (key !== this.counterKey) {
-      this.counterKey = key
-      this.counter.clear()
-      const place = (o: THREE.Object3D, action: Action, x: number, z: number) => {
-        o.position.set(x, 0.974, z)
-        o.traverse((k) => { k.userData.action = action })
-        const pad = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.32, 0.27))
-        pad.position.set(x, 1.1, z)
-        pad.visible = false
-        pad.userData.action = action
-        this.counter.add(o, pad)
-      }
-      const start = c && c.parcel !== 'none' ? 1.45 : 0.98
-      c?.basket.forEach((item, i) => {
-        const o = this.pack(item.pid, c.look + i)
-        o.rotation.y = -Math.PI / 2 + (i % 3 - 1) * 0.16
-        place(o, { t: 'item', i }, item.scanned ? 3.8 : 3.4, start + i * 0.27)
-      })
-      if (c && c.parcel !== 'none') {
-        const o = this.prop(new THREE.Group(), 0, 0, 0, (b) => {
-          const { matte } = this.m.inside
-          b.round(matte, '#bd9361', 0.34, 0.24, 0.38, 0, 0.12, 0, 0.006)
-          b.box(matte, '#dcc79a', 0.345, 0.243, 0.05, 0, 0.12, 0)
-          if (c.parcel === 'done') { b.box(matte, '#ffffff', 0.17, 0.002, 0.12, 0.06, 0.2425, 0.1); b.box(matte, '#2a2a2a', 0.12, 0.002, 0.03, 0.06, 0.2435, 0.12); b.box(matte, PALETTE.persimmon, 0.17, 0.002, 0.02, 0.06, 0.2435, 0.05) }
-        })
-        place(o, { t: 'parcel' }, 3.55, 1.05)
-      }
-    }
-    const shown = !s.power ? 'off' : c ? WON(s.total(c.basket.filter((i) => i.scanned), c.parcel === 'done')) : ''
-    if (shown === this.till.shown) return
-    this.till.shown = shown
-    const { g, texture } = this.till
-    g.fillStyle = s.power ? '#f4f1ea' : '#050607'
-    g.fillRect(0, 0, 384, 256)
-    if (s.power) {
-      g.fillStyle = PALETTE.persimmon
-      g.fillRect(0, 0, 384, 50)
-      text(g, '또와25 POS', 16, 27, 30, '#fff', { align: 'left' })
-      text(g, c ? '합계 Total' : '어서 오세요', 192, 98, 34, '#4b5262')
-      text(g, c ? shown : 'Welcome', 192, 162, c ? 72 : 48, '#1b2233', { max: 350 })
-      for (let i = 0; i < 4; i++) { g.fillStyle = ['#2f7d4a', '#27406e', '#f0a62a', '#b3261e'][i]; g.fillRect(16 + i * 90, 212, 82, 32) }
-    }
-    texture.needsUpdate = true
-  }
-
-  private syncHand(s: Shift) {
+  /** Shows what the player is holding and what their hands are busy with. */
+  private syncHand(s: Shift, player: { x: number; z: number; walked: number }, dt: number, doing: Action | null) {
+    const cleaning = doing && ['seat', 'puddle', 'burner', 'dropoff'].includes(doing.t)
+    const pose: Pose = s.held ? 'box' : cleaning ? 'wipe' : doing?.t === 'cat' ? 'pet' : s.atTill && Math.hypot(player.x - 4.6, player.z - 1.6) < 1.7 ? 'scanner' : 'free'
+    this.hands.update(pose, dt, player.walked, Math.min(1, Math.max(0.5, this.camera.aspect)))
     const key = !s.held ? '' : s.held.kind === 'box' ? s.held.pid : 'delivery'
     if (key === this.handKey) return
     this.handKey = key
-    this.hand.clear()
+    this.hands.load.clear()
     if (!s.held) return
-    if (s.held.kind === 'delivery') { this.hand.add(this.hand.userData.crate); return }
+    if (s.held.kind === 'delivery') { this.hands.load.add(this.armful); return }
     const env = this.m.env.inside
     const card = new THREE.MeshStandardMaterial({ color: '#c39a6b', roughness: 0.85, envMap: env })
     const front = new THREE.MeshStandardMaterial({ map: canvasTexture(384, 244, cartonFace(product(s.held.pid))), roughness: 0.85, envMap: env })
     const box = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.3, 0.34), [card, card, front, card, front, card])
     ignoreShopLight(card, front)
     this.handMaterials = [card, front]
-    this.hand.add(box)
+    this.hands.load.add(box)
   }
 
   /** The taxi passes now and then, and waits outside whenever Mr. Park is in. */

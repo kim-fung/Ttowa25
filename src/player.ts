@@ -4,6 +4,8 @@ import { PLAYER_START, blocked } from './layout'
 const EYE = 1.62
 const RADIUS = 0.26
 const SPEED = 2.9
+/** How close people can stand, in metres. */
+const PERSONAL = 0.5
 const KEYS: Record<string, [number, number]> = {
   KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1],
   KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0],
@@ -15,6 +17,10 @@ export class Player {
   locked = false
   dragMode = false
   onUnlock = () => {}
+  /** Pushed by a thumb on phones: right and forwards, each from -1 to 1. */
+  readonly stick = new THREE.Vector2()
+  /** Bending down to talk to someone small. */
+  kneeling = false
   /** Metres walked, for footsteps. */
   walked = 0
 
@@ -24,6 +30,7 @@ export class Player {
   private dragging = false
   private velocity = new THREE.Vector2()
   private bob = 0
+  private height = EYE
   private camera: THREE.PerspectiveCamera
   private dom: HTMLElement
   private calm = matchMedia('(prefers-reduced-motion: reduce)')
@@ -61,6 +68,7 @@ export class Player {
     this.locked = false
     this.dragging = false
     this.down.clear()
+    this.stick.set(0, 0)
     if (document.pointerLockElement) document.exitPointerLock()
   }
 
@@ -89,24 +97,33 @@ export class Player {
     this.apply()
   }
 
-  update(dt: number) {
-    let x = 0
-    let f = 0
+  /** `people` are walked around when they stand still, and gently step past you when they move. */
+  update(dt: number, people: readonly { x: number; z: number; moving: boolean }[] = []) {
+    let { x, y: f } = this.stick
     for (const k of this.down) { x += KEYS[k][0]; f += KEYS[k][1] }
-    const len = Math.hypot(x, f) || 1
+    const len = Math.max(1, Math.hypot(x, f))
     const sin = Math.sin(this.yaw)
     const cos = Math.cos(this.yaw)
     const wish = new THREE.Vector2((x * cos - f * sin) / len, (-x * sin - f * cos) / len).multiplyScalar(SPEED)
     this.velocity.lerp(wish, 1 - Math.exp(-14 * dt))
     const p = this.camera.position
     const nx = p.x + this.velocity.x * dt
-    if (!blocked(nx, p.z, RADIUS)) p.x = nx
+    const free = (x: number, z: number) => !blocked(x, z, RADIUS) && !people.some((c) => !c.moving && Math.hypot(x - c.x, z - c.z) < Math.min(PERSONAL, Math.hypot(p.x - c.x, p.z - c.z)))
+    if (free(nx, p.z)) p.x = nx
     const nz = p.z + this.velocity.y * dt
-    if (!blocked(p.x, nz, RADIUS)) p.z = nz
+    if (free(p.x, nz)) p.z = nz
+    for (const c of people) {
+      const d = Math.hypot(p.x - c.x, p.z - c.z)
+      if (d >= PERSONAL || d < 0.01) continue
+      const step = Math.min(PERSONAL - d, dt) / d
+      const [x, z] = [p.x + (p.x - c.x) * step, p.z + (p.z - c.z) * step]
+      if (!blocked(x, z, RADIUS)) { p.x = x; p.z = z }
+    }
     const speed = this.velocity.length()
     this.walked += speed * dt
     this.bob += speed * dt * 3.2
-    p.y = EYE + (this.calm.matches ? 0 : Math.sin(this.bob) * 0.016 * Math.min(1, speed / SPEED))
+    this.height += ((this.kneeling ? 1.02 : EYE) - this.height) * Math.min(1, dt * 6)
+    p.y = this.height + (this.calm.matches ? 0 : Math.sin(this.bob) * 0.016 * Math.min(1, speed / SPEED))
   }
 
   private apply() { this.camera.rotation.set(this.pitch, this.yaw, 0) }

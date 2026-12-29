@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { BORN_BY, CASH_KEYS, CUSTOMERS, FRESH, PRODUCTS, RULES, UPGRADES, type ProductId } from './data'
+import { BOOK_REWARDS, BORN_BY, CASH_KEYS, CUSTOMERS, DECOR, FLAVOURS, FRESH, LOCKED, PRODUCTS, RULES, UPGRADES, WISHES, product, type ProductId } from './data'
 import { Shift, type Customer, type ShiftOptions } from './game'
-import { BREAKER, BURNERS, CAT, COOK_WAIT, CRATES, DROPOFF, PLAYER_START, PUDDLES, QUEUE, SEATS, SEAT_WAIT, SHELVES, STREET, blocked, findPath } from './layout'
-import { afterShift, buy, ending, newSave, parseSave } from './save'
-import { NIGHTS, REGULARS, TUTORIAL, type Night, type RegularId } from './story'
+import { ASK_SPOT, BREAKER, BURNERS, CAT, COOKER_TOP, COOK_WAIT, CRATES, CUBBIES, DROPOFF, PLAYER_START, PUDDLES, QUEUE, SEATS, SEAT_WAIT, SHELVES, STATION, STREET, blocked, findPath } from './layout'
+import { afterShift, arrange, buy, ending, newSave, parseSave, perks } from './save'
+import { CHAPTER_ONE, NIGHTS, REGULARS, SEASONS, TUTORIAL, type Night, type RegularId } from './story'
 
 const seeded = (seed: number) => () => {
   seed = (seed + 0x6d2b79f5) | 0
@@ -30,7 +30,7 @@ function customerAtTill(s: Shift, plan: ProductId[], extra: Parameters<Shift['sp
 const scanAll = (s: Shift) => s.atTill!.basket.forEach((_, i) => s.perform({ t: 'item', i }))
 
 describe('store layout', () => {
-  const spots = [...Object.values(SHELVES).map((s) => s.stand), ...QUEUE, ...BURNERS, COOK_WAIT, ...SEATS, SEAT_WAIT]
+  const spots = [...Object.values(SHELVES).map((s) => s.stand), ...QUEUE, ...BURNERS, COOK_WAIT, ...SEATS, SEAT_WAIT, ASK_SPOT]
 
   it('lets customers walk from both street ends to every spot and back', () => {
     for (const street of STREET) for (const spot of spots) {
@@ -336,6 +336,16 @@ function clerk(s: Shift) {
     for (const k of CASH_KEYS) while (s.change + k <= s.changeDue) s.addChange(k)
     return s.giveChange()
   }
+  const lost = s.customers.find((x) => x.phase === 'lost' && !x.moving && x.care < 2)
+  if (lost && s.stock.milk > 0) return s.perform({ t: 'cust', id: lost.id })
+  if (s.choice) return s.direct(s.choice.options.indexOf(product(s.choice.pid).fixture))
+  const puzzled = s.customers.find((x) => ['where', 'asleep'].includes(x.phase) && !x.moving)
+  if (puzzled) return s.perform({ t: 'cust', id: puzzled.id })
+  const fits = s.asker ? FLAVOURS.filter((x) => s.asker!.wish!.test(x) && s.stock[x.pid] > 0) : []
+  if (fits.length) {
+    const f = fits.find((x) => !s.tasted.has(x.id)) ?? fits[0]
+    return s.perform({ t: 'flavour', pid: f.pid, v: f.v })
+  }
   const friend = s.customers.find((x) => x.regular && x.phase === 'eating' && !x.moving && !x.chatted)
   if (friend) return s.perform({ t: 'cust', id: friend.id })
   if (s.held?.kind === 'delivery') return s.perform({ t: 'dropoff' })
@@ -355,7 +365,7 @@ function clerk(s: Shift) {
   const d = s.delivery.findIndex((x) => x === 'here')
   if (d >= 0) return s.perform({ t: 'delivery', i: d })
   if (s.cat === 'waiting') return s.perform({ t: 'cat' })
-  const low = PRODUCTS.find((x) => s.stock[x.id] <= 3)
+  const low = s.products.find((x) => s.stock[x.id] <= 3)
   if (low) s.perform({ t: 'crate', pid: low.id })
 }
 
@@ -368,10 +378,11 @@ const work = (s: Shift) => {
 }
 
 describe('the whole story', () => {
-  it.each([101, 202, 303, 404])('five nights can be worked through without jams (seed %i)', (seed) => {
+  it.each([101, 202, 303, 404])('all ten nights can be worked through without jams (seed %i)', (seed) => {
     let save = newSave()
-    for (let night = 1; night <= 5; night++) {
-      const s = new Shift({ night, upgrades: save.upgrades, scenes: save.scenes, cat: save.cat, rng: seeded(seed + night) })
+    let helped = 0
+    for (let night = 1; night <= NIGHTS.length; night++) {
+      const s = new Shift({ ...perks(save), rng: seeded(seed + night) })
       work(s)
       expect(s.over).toBe(true)
       expect(s.clock).toBe('06:00')
@@ -384,23 +395,35 @@ describe('the whole story', () => {
         expect(s.stock[p.id]).toBeLessThanOrEqual(RULES.shelfCapacity)
         expect(s.expired[p.id]).toBeLessThanOrEqual(s.stock[p.id])
       }
+      helped += s.stats.helped
       save = afterShift(save, s)
-      for (const u of UPGRADES) save = buy(save, u.id)
+      if (night === CHAPTER_ONE) for (const id of Object.keys(REGULARS) as RegularId[]) {
+        expect(save.scenes[id], id).toBe(REGULARS[id].first)
+        expect(ending(save, id)).toBe(REGULARS[id].ending?.warm ?? null)
+      }
+      for (const u of [...UPGRADES.map((x) => x.id), ...LOCKED, ...DECOR.map((x) => x.id)]) save = buy(save, u)
     }
-    expect(save.night).toBe(6)
+    expect(save.night).toBe(NIGHTS.length + 1)
+    expect(helped).toBeGreaterThan(15)
+    expect(save.tasted.length).toBeGreaterThan(5)
     expect(save.cat).toBe(true)
     expect(save.upgrades.length).toBeGreaterThanOrEqual(2)
     for (const id of Object.keys(REGULARS) as RegularId[]) {
       expect(save.scenes[id], id).toBe(REGULARS[id].scenes.length)
-      expect(ending(save, id)).toBe(REGULARS[id].ending.warm)
+      expect(ending(save, id, true)).toBe(REGULARS[id].later.warm)
     }
   })
 
-  it('keeps going after the fifth night', () => {
-    const s = new Shift({ night: 9, rng: seeded(77) })
-    work(s)
-    expect(s.over).toBe(true)
-    expect(s.stats.served).toBeGreaterThan(10)
+  it('keeps going after the story, with every season coming round', () => {
+    const seen = new Set<string>()
+    for (let night = 11; night < 23; night++) {
+      const s = new Shift({ night, goods: LOCKED as ProductId[], rng: seeded(70 + night) })
+      if (s.plan.season) seen.add(s.plan.season)
+      work(s)
+      expect(s.over).toBe(true)
+      expect(s.stats.served, `night ${night}`).toBeGreaterThan(10)
+    }
+    expect([...seen].sort()).toEqual(Object.keys(SEASONS).sort())
   })
 
   it('goes badly when nobody works', () => {
@@ -408,6 +431,191 @@ describe('the whole story', () => {
     run(s, RULES.shiftSeconds + 60, () => s.over)
     expect(s.stats.served).toBe(0)
     expect(s.stats.lost).toBeGreaterThan(5)
+  })
+})
+
+const social = { ...quiet, alcohol: false }
+const idle = (seed: number, o: ShiftOptions = {}) => {
+  const s = make(seed, { night: 2, plan: social, ...o })
+  s['spawnIn'] = Infinity
+  s.promos = []
+  return s
+}
+
+describe('the ramyeon library', () => {
+  it('has somewhere to pick every flavour, and a wish that fits each one', () => {
+    for (const f of FLAVOURS) {
+      expect(CUBBIES.some((c) => c.pid === f.pid && c.v === f.v), f.id).toBe(true)
+      expect(WISHES.some((w) => w.test(f)), f.id).toBe(true)
+    }
+    expect(FLAVOURS).toHaveLength(18)
+  })
+
+  it('stays clear of the cookers and water tank below it', () => {
+    const above = CUBBIES.filter((c) => c.z > STATION.z0)
+    expect(above.length).toBeGreaterThan(0)
+    for (const c of above) expect(c.y - 0.022 - COOKER_TOP).toBeGreaterThan(0.05)
+  })
+
+  /** Someone who wants the hottest noodles there are. */
+  const asking = (seed: number, o: ShiftOptions = {}) => {
+    const s = idle(seed, o)
+    const c = s.spawn({ type: CUSTOMERS[2], plan: ['ramyeon'], pay: 'card' })
+    c.wish = WISHES[3]
+    run(s, 40, () => s.asker === c)
+    expect(s.asker).toBe(c)
+    return { s, c }
+  }
+
+  it('adds a good match to the basket and the book', () => {
+    const { s, c } = asking(30)
+    const mood = c.mood
+    s.perform({ t: 'flavour', pid: 'ramyeon', v: 10 })
+    expect(c.basket).toMatchObject([{ pid: 'ramyeon', v: 10 }])
+    expect(c.mood).toBeGreaterThan(mood)
+    expect(s.found).toEqual(['ramyeon10'])
+    expect(afterShift(newSave(), s).tasted).toEqual(['ramyeon10'])
+  })
+
+  it('accepts a cup when that is the better answer', () => {
+    const { s, c } = asking(31)
+    s.perform({ t: 'flavour', pid: 'cup', v: 2 })
+    expect(c.basket.map((i) => i.pid)).toEqual(['cup'])
+    expect(s.stock.ramyeon).toBe(RULES.startStock)
+  })
+
+  it('lets them settle after two misses or a long wait', () => {
+    const { s, c } = asking(32)
+    s.perform({ t: 'flavour', pid: 'ramyeon', v: 1 })
+    expect(s.asker).toBe(c)
+    s.perform({ t: 'flavour', pid: 'ramyeon', v: 1 })
+    expect(s.asker).toBeNull()
+    expect(c.basket).toHaveLength(1)
+    const late = asking(33)
+    run(late.s, RULES.askSeconds + 1, () => !late.s.asker)
+    expect(late.c.basket).toHaveLength(1)
+    expect(late.s.found).toEqual([])
+  })
+
+  it('pays out when the book reaches a milestone', () => {
+    const { s } = asking(34, { tasted: FLAVOURS.map((f) => f.id).filter((id) => id !== 'ramyeon10').slice(0, 5) })
+    s.perform({ t: 'flavour', pid: 'ramyeon', v: 10 })
+    expect(s.stats.bonus).toBe(RULES.tip + BOOK_REWARDS[6])
+  })
+})
+
+describe('customers with a life of their own', () => {
+  it('sends someone the right way, or the wrong way and back', () => {
+    for (const right of [true, false]) {
+      const s = idle(40)
+      const c = s.spawn({ type: CUSTOMERS[1], plan: ['seaweed'], pay: 'card' })
+      c.where = 'seaweed'
+      run(s, 40, () => c.phase === 'where' && !c.moving)
+      s.perform({ t: 'cust', id: c.id })
+      const { options } = s.choice!
+      expect(new Set(options).size).toBe(3)
+      const at = options.indexOf('gondolaB')
+      s.direct(right ? at : (at + 1) % 3)
+      expect(s.stats.helped).toBe(right ? 1 : 0)
+      run(s, 60, () => s.atTill === c)
+      expect(c.basket.map((i) => i.pid)).toEqual(['seaweed'])
+    }
+  })
+
+  it('keeps friends together from the door to the table and home', () => {
+    const s = idle(41)
+    const [a, b] = s.spawnPair()
+    a.plan = ['kimbap', 'kimbap']
+    a.wish = a.where = null
+    a.pay = 'card'
+    run(s, 80, () => s.atTill === a)
+    expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeLessThan(1.6)
+    scanAll(s)
+    s.perform({ t: 'card' })
+    run(s, 40, () => a.seat >= 0 && b.seat >= 0 && !a.moving && !b.moving)
+    expect(b.seat).toBeGreaterThanOrEqual(0)
+    expect(b.basket).toHaveLength(1)
+    run(s, 80, () => !s.customers.length)
+    expect(s.customers).toHaveLength(0)
+    expect(s.seats.every((x) => !x.user)).toBe(true)
+    expect(s.stats.ratings).toHaveLength(1)
+  })
+
+  it('reunites the lost child, whether or not anyone helped', () => {
+    for (const kind of [true, false]) {
+      const s = idle(42, { plan: { ...social, events: [{ at: 0.001, id: 'child' }] } })
+      run(s, 30, () => s.customers.some((c) => c.phase === 'lost' && !c.moving))
+      const dana = s.customers[0]
+      if (kind) {
+        s.perform({ t: 'cust', id: dana.id })
+        s.perform({ t: 'cust', id: dana.id })
+        expect(s.stock.milk).toBe(RULES.startStock - 1)
+      }
+      run(s, 150, () => !s.customers.length)
+      expect(s.customers).toHaveLength(0)
+      expect(s.stats.helped).toBe(kind ? 1 : 0)
+    }
+  })
+
+  it('frees the seat of someone who fell asleep, woken or not', () => {
+    for (const woken of [true, false]) {
+      const s = idle(43)
+      const c = s.spawn({ type: CUSTOMERS[0], plan: [] })
+      Object.assign(c, { phase: 'asleep', timer: RULES.napSeconds, seat: 0, x: -4.6, z: 3.65, entered: true })
+      s.seats[0].user = c.id
+      run(s, 1)
+      expect(s.describe({ t: 'cust', id: c.id })?.hold).toBeGreaterThan(0)
+      if (woken) s.perform({ t: 'cust', id: c.id })
+      else run(s, RULES.napSeconds + 1, () => c.phase === 'leave')
+      expect(c.phase).toBe('leave')
+      expect(s.seats[0].user).toBe(0)
+      expect(s.stats.helped).toBe(woken ? 1 : 0)
+    }
+  })
+
+  it('lets two regulars talk to each other over a meal', () => {
+    const s = idle(44)
+    const pair = (['park', 'minjae'] as const).map((id, i) => {
+      const c = s.spawn({ type: REGULARS[id].type, regular: id, model: REGULARS[id].model, plan: [] })
+      Object.assign(c, { phase: 'eating', timer: 20, seat: i, x: [-4.6, -3][i], z: 3.65, entered: true, chatted: true })
+      s.seats[i].user = c.id
+      return c
+    })
+    const said = new Set<string>()
+    run(s, 14, () => { for (const c of pair) if (c.speech) said.add(c.speech.en); return false })
+    expect(said.size).toBeGreaterThanOrEqual(3)
+    run(s, 60, () => !s.customers.length)
+    expect(s.customers).toHaveLength(0)
+  })
+})
+
+describe('reasons to come back', () => {
+  it('only sells new products once they are bought', () => {
+    const s = make(50)
+    for (const pid of LOCKED) {
+      expect(s.stock[pid]).toBe(0)
+      expect(s.describe({ t: 'crate', pid })).toBeNull()
+      expect(s.describe({ t: 'shelf', pid })).toBeNull()
+    }
+    expect(s.alerts).toEqual([])
+    const save = buy({ ...newSave(), money: 100000 }, 'figure')
+    expect(save.goods).toEqual(['figure'])
+    expect(new Shift({ ...perks(save), night: 2, plan: quiet }).stock.figure).toBe(RULES.startStock)
+  })
+
+  it('shows, hides and remembers decorations, and they cheer people up', () => {
+    let save = buy({ ...newSave(), money: 100000 }, 'bear')
+    expect(save.shown).toEqual(['bear'])
+    expect(make(51, { decor: perks(save).decor }).spawn({ plan: [] }).mood).toBeGreaterThan(RULES.startMood)
+    save = arrange(save, 'bear')
+    expect(save.shown).toEqual([])
+    expect(save.decor).toEqual(['bear'])
+    expect(arrange(save, 'fish')).toBe(save)
+  })
+
+  it('keeps saves made before these features existed', () => {
+    const old = { version: 2, night: 4, money: 9000, upgrades: ['tank'], scenes: { minjae: 2, park: 1, sora: 1 }, warmth: { minjae: 4, park: 2, sora: 1 }, cat: true, best: 50000 }
+    expect(parseSave(JSON.stringify(old))).toMatchObject({ night: 4, money: 9000, goods: [], tasted: [], scenes: { minjae: 2, okja: 0 } })
   })
 })
 

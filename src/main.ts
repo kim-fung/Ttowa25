@@ -2,12 +2,14 @@ import * as THREE from 'three'
 import '@fontsource/do-hyeon/400.css'
 import '@fontsource/ibm-plex-sans-kr/400.css'
 import '@fontsource/ibm-plex-sans-kr/600.css'
+import '@fontsource/nanum-pen-script/400.css'
 import './style.css'
-import { Sound } from './audio'
+import { SNOW_SONG, Sound } from './audio'
 import { CASH_KEYS } from './data'
 import { Shift, type Action, type Prompt } from './game'
 import { Player } from './player'
-import { afterShift, buy, loadSave, newSave, storeSave } from './save'
+import { afterShift, arrange, buy, loadSave, newSave, perks, storeSave } from './save'
+import { Touch, type Point } from './touch'
 import { UI, type Screen } from './ui'
 import { World } from './world'
 
@@ -31,7 +33,8 @@ async function boot() {
   renderer.toneMappingExposure = 1
 
   // Signs and packs are painted once, so every Korean glyph they use has to be ready first.
-  await Promise.race([document.fonts.load('40px "Do Hyeon"', __GLYPHS__), new Promise((r) => setTimeout(r, 6000))]).catch(() => {})
+  const fonts = ['Do Hyeon', 'Nanum Pen Script'].map((f) => document.fonts.load(`40px "${f}"`, __GLYPHS__))
+  await Promise.race([Promise.all(fonts), new Promise((r) => setTimeout(r, 6000))]).catch(() => {})
 
   const calm = matchMedia('(prefers-reduced-motion: reduce)')
   const camera = new THREE.PerspectiveCamera(68, 1, 0.05, 120)
@@ -47,9 +50,11 @@ async function boot() {
   const raycaster = new THREE.Raycaster()
   raycaster.far = REACH
   const centre = new THREE.Vector2()
+  /** What a finger is resting on. Everyone else aims with the middle of the screen. */
+  let finger: { at: THREE.Vector2; until: number } | null = null
 
   let save = loadSave()
-  let shift = new Shift({ night: save.night, cat: save.cat })
+  let shift = new Shift(perks(save))
   let screen: Screen = 'loading'
   let using = false
   let spent = false
@@ -61,11 +66,17 @@ async function boot() {
   let scale = Math.min(devicePixelRatio, 1.75)
   let frames = 0
   let elapsed = 0
+  /** Upright phones get a taller view, so the store stays as wide as it is on a desk. */
+  const fitView = () => {
+    camera.aspect = innerWidth / innerHeight
+    const across = Math.tan(THREE.MathUtils.degToRad(29)) / camera.aspect
+    camera.fov = Math.min(96, Math.max(68, THREE.MathUtils.radToDeg(2 * Math.atan(across))))
+    camera.updateProjectionMatrix()
+  }
   const resize = () => {
     renderer.setPixelRatio(scale)
     renderer.setSize(innerWidth, innerHeight, false)
-    camera.aspect = innerWidth / innerHeight
-    camera.updateProjectionMatrix()
+    fitView()
   }
   const watchSpeed = (dt: number) => {
     if (ui.settings.quality !== 'auto') return
@@ -75,6 +86,8 @@ async function boot() {
     frames = elapsed = 0
     const next = fps < 45 ? Math.max(0.6, scale * 0.85) : fps > 57 ? Math.min(devicePixelRatio, 1.75, scale * 1.08) : scale
     if (Math.abs(next - scale) > 0.02) { scale = next; resize() }
+    // Still slow at the lowest sharpness, so shadows go too
+    else if (fps < 28 && scale <= 0.61) world.setDetail(false)
   }
   const apply = () => {
     const { quality, sensitivity, volume, music } = ui.settings
@@ -93,33 +106,55 @@ async function boot() {
     progress = 0
     ui.show(next)
   }
-  const start = () => {
-    shift = new Shift({ night: save.night, upgrades: save.upgrades, scenes: save.scenes, cat: save.cat, tutorial: save.night === 1 })
-    world.reset()
-    player.reset()
+  /** Starts sound and takes over the mouse. Phones go full screen where they can. */
+  const enter = () => {
     sound.start()
-    void player.capture()
+    if (ui.touch) {
+      player.dragMode = false
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {})
+    } else void player.capture()
+  }
+  const start = () => {
+    shift = new Shift({ ...perks(save), tutorial: save.night === 1 })
+    world.reset()
+    world.dress(save.shown, shift)
+    player.reset()
+    // Upright phones see less to the sides, so stand right in front of the goods
+    if (camera.aspect < 0.8) camera.position.z = 1.2
+    enter()
     ui.intro(shift)
     go('playing')
   }
   const pause = () => {
     if (screen !== 'playing') return
-    player.release()
-    sound.pause()
+    letGo()
     go('pause')
   }
+  const letGo = () => {
+    finger = null
+    player.release()
+    touch.reset()
+    sound.pause()
+  }
   const resume = () => {
-    sound.start()
-    void player.capture()
+    enter()
     go('playing')
   }
+  let from: Screen = 'title'
+  const openBook = () => {
+    if (screen === 'book') return
+    from = screen
+    if (screen === 'playing') { sound.play('page'); letGo() }
+    ui.book(screen === 'playing' || screen === 'pause' ? shift.tasted : new Set(save.tasted))
+    go('book')
+  }
+  const closeBook = () => { if (from === 'playing') resume(); else go(from) }
   const finish = (early: boolean) => {
     const record = !early && save.best > 0 && shift.profit > save.best
     if (!early) { save = afterShift(save, shift); storeSave(save) }
     ui.summary(shift, early, save, record)
     go('summary')
-    player.release()
-    sound.pause()
+    letGo()
   }
 
   player.onUnlock = pause
@@ -133,6 +168,8 @@ async function boot() {
     if ((e.currentTarget as HTMLElement).dataset.sure !== 'yes') { ui.askRestart(true); return }
     save = newSave()
     storeSave(save)
+    shift = new Shift(perks(save))
+    world.dress(save.shown, shift)
     ui.title(save)
     document.getElementById('start')!.focus()
   })
@@ -140,40 +177,94 @@ async function boot() {
     save = buy(save, id)
     storeSave(save)
     ui.shop(save)
-    document.getElementById('again')!.focus()
+    world.dress(save.shown, shift)
+    document.getElementById('again')!.focus({ preventScroll: true })
   }
+  ui.onArrange = (id) => {
+    save = arrange(save, id)
+    storeSave(save)
+    ui.shop(save)
+    world.dress(save.shown, shift)
+    document.querySelector<HTMLElement>(`[data-show="${id}"]`)?.focus({ preventScroll: true })
+  }
+  for (const el of document.querySelectorAll('[data-book]')) el.addEventListener('click', openBook)
+  document.getElementById('book-close')!.addEventListener('click', closeBook)
 
   const press = () => {
     if (shift.talk) { shift.advanceTalk(); spent = true; return }
     using = true
     spent = false
     progress = 0
+    // Quick jobs happen at once, so a short press is never lost between two slow frames
+    const at = aim()
+    if (at && !at.prompt.disabled && !at.prompt.hold) { act(at.action); spent = true }
   }
-  const release = () => { using = false; progress = 0 }
+  const release = () => { using = false; progress = 0; finger = null }
+
+  /** Everything the number keys and the on-screen buttons can do. */
+  const answer = (i: number) => {
+    if (shift.idCheck) { if (i < 2) shift.answerId(i === 0) }
+    else if (shift.talk) { if (i < 2) shift.advanceTalk(i as 0 | 1) }
+    else if (shift.choice) shift.direct(i)
+    else shift.addChange(CASH_KEYS[i])
+  }
+  const command = (name: string) => {
+    if (screen !== 'playing') return
+    if (name === 'pause') pause()
+    else if (name === 'book') openBook()
+    else if (name === 'skip') shift.skipTutorial()
+    else if (name === 'next') { if (shift.talk?.stage !== 'replies') shift.advanceTalk() }
+    else if (name === 'clear') shift.clearChange()
+    else if (name === 'give') shift.giveChange()
+    else answer(+name)
+  }
+  document.getElementById('hud')!.addEventListener('pointerdown', (e) => {
+    const button = (e.target as HTMLElement).closest<HTMLElement>('[data-do]')
+    if (!button || e.button !== 0) return
+    e.preventDefault()
+    command(button.dataset.do!)
+  })
+  const use = document.getElementById('use')!
+  use.addEventListener('pointerdown', (e) => { if (screen !== 'playing') return; e.preventDefault(); finger = null; press() })
+  for (const name of ['pointerup', 'pointercancel', 'pointerleave']) use.addEventListener(name, release)
+
+  const touch = new Touch(canvas, player, {
+    playing: () => screen === 'playing',
+    hold: (p) => { finger = { at: new THREE.Vector2(p.x, p.y), until: Infinity }; press() },
+    tap: (p) => tap(p),
+    release,
+  })
+  const tap = (p: Point) => {
+    if (shift.talk) { if (shift.talk.stage !== 'replies') shift.advanceTalk(); return }
+    const at = new THREE.Vector2(p.x, p.y)
+    const found = aim(at)
+    if (!found || found.prompt.disabled || found.prompt.hold) { finger = { at, until: performance.now() + 1400 }; return }
+    act(found.action)
+  }
+  const act = (action: Action) => { world.reach(action); shift.perform(action) }
   canvas.addEventListener('mousedown', (e) => { if (screen === 'playing' && e.button === 0) press() })
   addEventListener('mouseup', release)
   addEventListener('keyup', (e) => { if (e.code === 'KeyE') release() })
   addEventListener('keydown', (e) => {
+    if (screen === 'book' && (e.code === 'Escape' || e.code === 'KeyB')) { closeBook(); e.preventDefault(); return }
     if (screen !== 'playing') return
     if (e.code === 'KeyE' && !e.repeat) press()
     else if (e.code === 'Escape') pause()
-    else if (e.code === 'KeyT') shift.skipTutorial()
-    else if (e.code === 'Backspace') shift.clearChange()
-    else if (e.code === 'Enter' || e.code === 'NumpadEnter') { if (!e.repeat) shift.giveChange() }
+    else if (e.code === 'KeyT') command('skip')
+    else if (e.code === 'KeyB') openBook()
+    else if (e.code === 'Backspace') command('clear')
+    else if (e.code === 'Enter' || e.code === 'NumpadEnter') { if (!e.repeat) command('give') }
     else {
       const n = /^(?:Digit|Numpad)([1-4])$/.exec(e.code)
       if (!n) return
-      const i = +n[1] - 1
-      if (e.repeat && (shift.idCheck || shift.talk)) return
-      if (shift.idCheck) { if (i < 2) shift.answerId(i === 0) }
-      else if (shift.talk) { if (i < 2) shift.advanceTalk(i as 0 | 1) }
-      else shift.addChange(CASH_KEYS[i])
+      if (e.repeat && (shift.idCheck || shift.talk || shift.choice)) return
+      answer(+n[1] - 1)
     }
     e.preventDefault()
   })
 
-  function aim(): { action: Action; prompt: Prompt } | null {
-    raycaster.setFromCamera(centre, camera)
+  function aim(point = finger?.at ?? centre): { action: Action; prompt: Prompt } | null {
+    raycaster.setFromCamera(point, camera)
     let info: { action: Action; prompt: Prompt } | null = null
     for (const hit of raycaster.intersectObjects(world.activeTargets(), true)) {
       const action = hit.object.userData.action as Action | undefined
@@ -184,19 +275,29 @@ async function boot() {
     return info
   }
 
-  function interact(dt: number) {
+  function interact(dt: number): Action | null {
+    if (finger && performance.now() > finger.until) finger = null
     const at = shift.talk ? null : aim()
     const key = at ? JSON.stringify(at.action) : ''
     if (key !== targetKey) { targetKey = key; progress = 0 }
     if (at && using && !at.prompt.disabled) {
       if (at.prompt.hold) {
         progress += dt / at.prompt.hold
-        if (progress >= 1) { shift.perform(at.action); progress = 0; spent = true; using = false }
+        if (progress >= 1) { act(at.action); progress = 0; spent = true; using = false }
       } else if (at.prompt.repeat) {
-        if (!spent || (progress += dt / REPEAT_SECONDS) >= 1) { shift.perform(at.action); progress = 0; spent = true }
-      } else if (!spent) { shift.perform(at.action); spent = true }
+        if (!spent || (progress += dt / REPEAT_SECONDS) >= 1) { act(at.action); progress = 0; spent = true }
+      } else if (!spent) { act(at.action); spent = true }
     }
     ui.prompt(at?.prompt ?? null, at?.prompt.hold ? progress : 0)
+    return at && using && at.prompt.hold ? at.action : null
+  }
+
+  /** Distance to someone, and which side they are on. */
+  const ear = new THREE.Vector3()
+  const hear = (x: number, z: number) => {
+    ear.set(x, camera.position.y, z).applyMatrix4(camera.matrixWorldInverse)
+    const distance = ear.length()
+    return { distance, pan: distance < 0.6 ? 0 : (ear.x / distance) * 0.8 }
   }
 
   const timer = new THREE.Timer()
@@ -205,17 +306,32 @@ async function boot() {
     const real = timer.getDelta()
     const dt = Math.min(real, 0.1)
     const t = timer.getElapsed()
+    let doing: Action | null = null
     if (screen === 'playing') {
       watchSpeed(real)
       const friend = shift.find(shift.talk?.id)
+      player.kneeling = shift.customers.some((c) => c.phase === 'lost' && c.care > 0 && !!c.speech && Math.hypot(c.x - camera.position.x, c.z - camera.position.z) < 2)
       if (friend) player.face(world.headOf(friend).setY(1.32), dt)
-      else player.update(dt)
+      else player.update(dt, shift.customers)
       camera.updateMatrixWorld()
       if (Math.floor(player.walked / 0.72) !== stride) { stride = Math.floor(player.walked / 0.72); sound.play('step') }
-      interact(dt)
+      doing = interact(dt)
       shift.update(dt)
-      for (const e of shift.events.splice(0)) e.t === 'sound' ? sound.play(e.name) : ui.toast(e.text, e.tone)
-      sound.ambience({ rain: shift.plan.rain, z: camera.position.z, power: shift.power, music: shift.upgrades.has('speaker') })
+      for (const e of shift.events.splice(0)) {
+        if (e.t === 'sound') sound.play(e.name)
+        else if (e.t === 'toast') ui.toast(e.text, e.tone)
+        else if (e.t === 'effect') world.effect(e.effect, shift)
+        else {
+          const who = shift.find(e.id)
+          if (who) { const { distance, pan } = hear(who.x, who.z); sound.voice(e.model, e.length, distance, pan) }
+        }
+      }
+      const sleeper = shift.customers.find((c) => c.phase === 'asleep')
+      const { season } = shift.plan
+      sound.ambience({
+        x: camera.position.x, z: camera.position.z, power: shift.power, rain: shift.plan.rain, insects: season === 'heat', speakers: shift.upgrades.has('speaker'),
+        song: season === 'snow' || season === 'christmas' ? SNOW_SONG : shift.night % SNOW_SONG, sleeper: sleeper ? hear(sleeper.x, sleeper.z).distance : null,
+      })
       ui.hud(shift, camera.position.distanceTo(TILL) < 2.6)
       ui.speech(shift.customers, shift.talk?.id ?? null, camera, (c) => world.headOf(c))
       if (shift.over) finish(false)
@@ -224,12 +340,14 @@ async function boot() {
       camera.position.set(-4.4 + drift, 1.75, 13.4)
       camera.lookAt(-3.4 + drift * 0.4, 2.35, 4)
     }
-    world.sync(shift, screen === 'title' ? { x: 99, z: 99 } : camera.position, t, screen === 'pause' || screen === 'summary' ? 0 : dt)
+    const { x, z } = screen === 'title' ? { x: 99, z: 99 } : camera.position
+    world.sync(shift, { x, z, walked: player.walked }, t, ['pause', 'summary', 'book'].includes(screen) ? 0 : dt, doing)
     renderer.render(world.scene, camera)
   })
 
   if (import.meta.env.DEV) Object.assign(window, { dev: { get shift() { return shift }, set shift(s) { shift = s }, get save() { return save }, player, camera, renderer, world } })
   apply()
+  world.dress(save.shown, shift)
   ui.title(save)
   go('title')
 }

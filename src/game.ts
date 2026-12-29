@@ -1,15 +1,19 @@
 import {
-  BORN_BY, CUSTOMERS, FRESH, PRODUCTS, RULES, WON, product, tx,
-  type CustomerType, type Model, type ProductId, type Text, type UpgradeId,
+  AREAS, BANTER, BOOK_REWARDS, BORN_BY, CHILD, CUSTOMERS, FLAVOURS, FRESH, GRANNY, LOCKED, PRODUCTS, RULES, WISHES, WON, flavour, isNoodle, product, tx,
+  type CustomerType, type Fixture, type Model, type Noodle, type ProductId, type Text, type UpgradeId, type Wish,
 } from './data'
-import { BASE_SEATS, BURNERS, COOK_WAIT, CRATES, PUDDLES, QUEUE, SEATS, SEAT_WAIT, SHELVES, STREET, findPath, type Point, type Spot } from './layout'
-import { REGULARS, TUTORIAL, nightPlan, type EventId, type Night, type RegularId, type Scene, type StepId } from './story'
+import {
+  ASK_SPOT, BASE_SEATS, BURNERS, COOK_WAIT, CRATES, PUDDLES, QUEUE, SEATS, SEAT_PAIRS, SEAT_WAIT, SHELVES, STREET, beside, findPath, type Point, type Spot,
+} from './layout'
+import { LOST, REGULARS, REGULAR_BANTER, SEASONS, TUTORIAL, nightPlan, perRegular, type EventId, type Night, type RegularId, type Scene, type StepId } from './story'
 
 export type Phase =
   | 'shop' | 'pick' | 'queue' | 'till' | 'fetch' | 'return'
   | 'cook' | 'cooking' | 'seat' | 'eating' | 'leave' | 'gone'
+  | 'ask' | 'where' | 'detour' | 'follow' | 'asleep' | 'lost' | 'seek' | 'found'
 
-export interface Item { pid: ProductId; scanned: boolean; expired?: boolean }
+/** `v` is which flavour or design was picked up. */
+export interface Item { pid: ProductId; scanned: boolean; expired?: boolean; v?: number }
 
 export interface Customer {
   id: number
@@ -42,7 +46,23 @@ export interface Customer {
   served: boolean
   speech: Text | null
   speechTime: number
+  /** What they feel like eating, until someone recommends it. */
+  wish: Wish | null
+  tries: number
+  /** Something they can't find. */
+  where: ProductId | null
+  /** Whoever they came in with. `leader` is only set on the one who tags along. */
+  leader: number
+  friend: number
+  anchor: Spot | null
+  chatIn: number
+  /** How far the lost child has been looked after. */
+  care: number
 }
+
+/** Two people talking to each other. Lines take turns. */
+interface Duet { a: number; b: number; lines: Text[]; i: number; wait: number; done?: () => void }
+export interface Choice { id: number; pid: ProductId; options: Fixture[] }
 
 export type Held = { kind: 'box'; pid: ProductId; count: number } | { kind: 'delivery' }
 
@@ -61,16 +81,23 @@ export type Action =
   | { t: 'dropoff' }
   | { t: 'breaker' }
   | { t: 'cat' }
+  | { t: 'flavour'; pid: Noodle; v: number }
 
 /** `hold` is seconds the key must be held. `repeat` keeps firing while held. */
 export interface Prompt { text: Text; hold?: number; repeat?: boolean; disabled?: boolean }
 
 export type SoundName =
   | 'door' | 'scan' | 'pay' | 'error' | 'stock' | 'lift' | 'wipe' | 'water' | 'sizzle' | 'chat' | 'meow' | 'powerdown' | 'powerup' | 'truck' | 'step'
+  | 'coin' | 'bill' | 'drawer' | 'receipt' | 'bag' | 'card' | 'found' | 'sob' | 'page'
+
+/** Moments the counter acts out. They never affect the rules. */
+export type Effect = { name: 'scan'; i: number } | { name: 'change'; n: number } | { name: 'reset' } | { name: 'sale'; cash: boolean; total: number; bag: boolean }
 
 export type GameEvent =
   | { t: 'sound'; name: SoundName }
   | { t: 'toast'; text: Text; tone: 'good' | 'bad' | 'info' }
+  | { t: 'effect'; effect: Effect }
+  | { t: 'voice'; id: number; model: Model; length: number }
 
 export interface Alert { text: Text; urgent: boolean }
 
@@ -83,6 +110,10 @@ export interface ShiftOptions {
   upgrades?: Iterable<UpgradeId>
   scenes?: Partial<Record<RegularId, number>>
   cat?: boolean
+  /** New products bought so far, flavours already in the book and decorations on show. */
+  goods?: Iterable<ProductId>
+  tasted?: Iterable<string>
+  decor?: number
   rng?: () => number
 }
 
@@ -98,7 +129,9 @@ export class Shift {
   over = false
   customers: Customer[] = []
   queue: number[] = []
-  stock = Object.fromEntries(PRODUCTS.map((p) => [p.id, RULES.startStock])) as Record<ProductId, number>
+  /** Everything on sale tonight. */
+  products: (typeof PRODUCTS)[number][]
+  stock: Record<ProductId, number>
   expired = Object.fromEntries(PRODUCTS.map((p) => [p.id, 0])) as Record<ProductId, number>
   held: Held | null = null
   water: number
@@ -113,13 +146,17 @@ export class Shift {
   change = 0
   idCheck: number | null = null
   talk: Talk | null = null
+  choice: Choice | null = null
+  /** Every flavour in the book, and the ones added tonight. */
+  tasted: Set<string>
+  found: string[] = []
   /** Scenes seen so far, and warmth earned tonight. */
   scenes: Record<RegularId, number>
-  warmth: Record<RegularId, number> = { minjae: 0, park: 0, sora: 0 }
+  warmth = perRegular(() => 0)
   step: number
   stats = {
     revenue: 0, costs: 0, bonus: 0, fines: 0, served: 0, lost: 0, deals: 0, chats: 0, cleaned: 0, bowls: 0,
-    parcels: 0, refused: 0, underage: 0, expiredSold: 0, ratings: [] as number[],
+    parcels: 0, refused: 0, underage: 0, expiredSold: 0, helped: 0, ratings: [] as number[],
   }
   events: GameEvent[] = []
 
@@ -128,6 +165,9 @@ export class Shift {
   private nextId = 1
   private spawnIn = 3
   private petted = false
+  private duets: Duet[] = []
+  private heard = new Set<string>()
+  private startMood: number
   private rng: () => number
 
   constructor(options: ShiftOptions = {}) {
@@ -135,7 +175,12 @@ export class Shift {
     this.night = options.night ?? 1
     this.plan = options.plan ?? nightPlan(this.night, rng)
     this.upgrades = new Set(options.upgrades)
-    this.scenes = { minjae: 0, park: 0, sora: 0, ...options.scenes }
+    this.scenes = { ...perRegular(() => 0), ...options.scenes }
+    const goods = new Set(options.goods)
+    this.products = PRODUCTS.filter((p) => !(LOCKED as ProductId[]).includes(p.id) || goods.has(p.id))
+    this.stock = Object.fromEntries(PRODUCTS.map((p) => [p.id, this.products.includes(p) ? RULES.startStock : 0])) as Record<ProductId, number>
+    this.tasted = new Set(options.tasted)
+    this.startMood = Math.min(94, RULES.startMood + (options.decor ?? 0) * RULES.decorMood)
     this.cat = options.cat ? 'friend' : 'none'
     this.water = this.waterMax
     this.seats = SEATS.slice(0, this.upgrades.has('table') ? SEATS.length : BASE_SEATS).map(() => ({ user: 0, dirty: false }))
@@ -201,15 +246,21 @@ export class Shift {
   }
 
   get changeDue() { return this.atTill ? this.atTill.tender - this.due(this.atTill) : 0 }
+  /** Whoever is standing at the ramyeon library waiting for a suggestion. */
+  get asker(): Customer | null { return this.customers.find((c) => c.phase === 'ask' && !c.moving) ?? null }
+  get season() { return this.plan.season ? SEASONS[this.plan.season] : null }
+  onSale(pid: ProductId) { return this.products.some((p) => p.id === pid) }
+
   get awaitingChange() { return this.power && this.allScanned && this.atTill!.pay === 'cash' && !this.idCheck }
 
   addChange(n: number) {
     if (!this.awaitingChange) return
     this.change += n
-    this.sound('stock')
+    this.effect({ name: 'change', n })
+    this.sound(n >= 1000 ? 'bill' : 'coin')
   }
 
-  clearChange() { this.change = 0 }
+  clearChange() { this.change = 0; this.effect({ name: 'reset' }) }
 
   giveChange() {
     const c = this.atTill
@@ -217,8 +268,30 @@ export class Shift {
     if (this.change === this.changeDue) return this.completeSale(c)
     this.say(c, this.change > this.changeDue ? tx("That's too much. Count again?", '거스름돈이 더 많은데요? 다시 세어 보세요.') : tx("I think I'm short some change.", '거스름돈이 모자란 것 같아요.'))
     c.mood -= 8
-    this.change = 0
+    this.clearChange()
     this.sound('error')
+  }
+
+  /** Answers someone who asked where a product is. */
+  direct(i: number) {
+    const area = this.choice?.options[i]
+    const c = this.find(this.choice?.id)
+    if (!area || !c) return
+    const { pid } = this.choice!
+    this.choice = null
+    c.where = null
+    if (area === product(pid).fixture) {
+      c.mood = Math.min(100, c.mood + 12)
+      c.phase = 'shop'
+      this.stats.helped++
+      this.say(c, tx('Oh, right there. Thank you!', '아, 바로 저기네요. 감사합니다!'))
+      this.sound('chat')
+      return
+    }
+    c.mood -= 8
+    c.phase = 'detour'
+    this.say(c, tx('Over there? Okay.', '저쪽이요? 네.'))
+    this.go(c, SHELVES[PRODUCTS.find((p) => p.fixture === area)!.id].stand)
   }
 
   answerId(sell: boolean) {
@@ -261,7 +334,9 @@ export class Shift {
     const c = this.find(t?.id)
     if (!t || !c) { this.talk = null; return }
     if (t.stage === 'lines') {
-      if (++t.line >= t.scene.lines.length) { t.stage = 'replies'; t.line = t.scene.lines.length - 1 }
+      if (++t.line < t.scene.lines.length) return this.voice(c, t.scene.lines[t.line])
+      t.stage = 'replies'
+      t.line = t.scene.lines.length - 1
       this.sound('chat')
     } else if (t.stage === 'replies') {
       if (choice === undefined) return
@@ -273,7 +348,7 @@ export class Shift {
       this.stats.chats++
       c.chatted = true
       c.mood = 100
-      this.sound('chat')
+      this.voice(c, r.answer)
     } else {
       this.talk = null
       c.timer = Math.max(c.timer, 5)
@@ -301,6 +376,14 @@ export class Shift {
       case 'cust': {
         const c = this.find(a.id)
         if (!c || this.talk) return null
+        if (c.phase === 'asleep' && !c.moving) return { text: tx('Wake them gently', '살살 깨우기'), hold: 1 }
+        if (c.phase === 'where' && !c.moving && !this.choice) return { text: tx(`Help them find the ${product(c.where!).name.toLowerCase()}`, `${product(c.where!).ko} 자리 알려 주기`) }
+        if (c.phase === 'ask' && !c.moving) return { text: tx('Find them a flavour in the ramyeon library', '라면 도서관에서 어울리는 맛을 골라 주세요'), disabled: true }
+        if (c.phase === 'lost' && !c.moving) {
+          if (c.care === 0) return { text: tx('Kneel down and talk', '눈높이를 맞추고 말 걸기') }
+          if (c.care > 1) return null
+          return this.stock.milk > 0 ? { text: tx('Give them a banana milk', '바나나우유 건네기'), hold: 0.8 } : { text: tx('The banana milk is sold out', '바나나우유가 다 떨어졌어요'), disabled: true }
+        }
         if (c.phase === 'till' && !c.reminded && !this.idCheck) {
           const pid = this.missedDeal(c)
           if (pid && this.stock[pid] > 0) return { text: tx(`Tell them ${product(pid).name} is 1+1`, `${product(pid).ko} 1+1 행사라고 알려 주기`) }
@@ -315,6 +398,7 @@ export class Shift {
         if (!this.allScanned) return { text: tx('Scan everything first', '먼저 모두 스캔하세요'), disabled: true }
         return this.atTill.pay === 'card' ? { text: tx('Take card payment', '카드 결제하기') } : { text: tx('Paying cash: count change with 1–4', '현금 결제: 1–4 키로 거스름돈 세기'), disabled: true }
       case 'shelf': {
+        if (!this.onSale(a.pid)) return null
         const p = product(a.pid)
         const n = this.stock[a.pid]
         if (this.held?.kind === 'box' && this.held.pid === a.pid) {
@@ -324,7 +408,16 @@ export class Shift {
         if (old) return { text: tx(`Pull ${old} expired ${p.name}`, `유통기한 지난 ${p.ko} ${old}개 빼기`), hold: 1 }
         return { text: tx(`${p.name}: ${n} left${this.held ? '' : '. Boxes are in the storeroom'}`, `${p.ko}: ${n}개 남음${this.held ? '' : '. 상자는 창고에 있어요'}`), disabled: true }
       }
+      case 'flavour': {
+        // With a box in hand, the shelf behind this answers instead
+        if (this.held?.kind === 'box' && this.held.pid === a.pid) return null
+        const f = flavour(a.pid, a.v)
+        const heat = tx(f.spice ? `spice ${f.spice} of 4` : 'not spicy', f.spice ? `맵기 ${f.spice}/4` : '안 매움')
+        if (this.asker && this.stock[a.pid] > 0) return { text: tx(`Suggest ${f.name.en} (${heat.en})`, `${f.name.ko} 추천하기 (${heat.ko})`) }
+        return { text: tx(`${f.name.en}, ${heat.en}. ${this.stock[a.pid]} ${product(a.pid).name.toLowerCase()} left`, `${f.name.ko}, ${heat.ko}. ${product(a.pid).ko} ${this.stock[a.pid]}개 남음`), disabled: true }
+      }
       case 'crate': {
+        if (!this.onSale(a.pid)) return null
         if (this.held?.kind === 'delivery') return { text: tx('Put the delivery on the pallet first', '배송 상자를 먼저 팔레트에 놓으세요'), disabled: true }
         const p = product(a.pid)
         if (this.held?.pid === a.pid) return { text: tx(`Put ${p.name} box back`, `${p.ko} 상자 돌려놓기`) }
@@ -367,6 +460,7 @@ export class Shift {
           break
         }
         item.scanned = true
+        this.effect({ name: 'scan', i: a.i })
         this.sound('scan')
         if (this.allScanned) this.beginPayment(c)
         break
@@ -389,6 +483,34 @@ export class Shift {
           this.go(c, SHELVES[this.missedDeal(c)!].stand)
           break
         }
+        if (c.phase === 'where') {
+          const others = (Object.keys(AREAS) as Fixture[]).filter((x) => x !== product(c.where!).fixture)
+          const options = [product(c.where!).fixture, ...[0, 1].map(() => others.splice(Math.floor(this.rng() * others.length), 1)[0])]
+          this.choice = { id: c.id, pid: c.where!, options: options.sort(() => this.rng() - 0.5) }
+          c.timer = Math.max(c.timer, 14)
+          this.sound('chat')
+          break
+        }
+        if (c.phase === 'asleep') {
+          c.mood = Math.min(100, c.mood + 12)
+          this.stats.helped++
+          this.wake(c, tx('What time is it? …Thank you. Really.', '지금 몇 시예요? …고마워요. 정말로요.'))
+          break
+        }
+        if (c.phase === 'lost') {
+          c.care++
+          c.timer = 7
+          if (c.care === 1) {
+            this.say(c, LOST.kneel, 5)
+            this.pending.push({ at: this.time + 16, run: () => this.fetchGranny(c) })
+          } else {
+            this.stock.milk--
+            c.mood = 96
+            this.say(c, LOST.milk, 5)
+          }
+          this.sound('chat')
+          break
+        }
         const scene = c.regular && REGULARS[c.regular].scenes[this.scenes[c.regular]]
         if (c.regular && scene) this.talk = { id: c.id, who: c.regular, scene, stage: 'lines', line: 0, answer: null }
         else {
@@ -402,7 +524,11 @@ export class Shift {
         this.sound('chat')
         break
       }
+      case 'flavour':
+        this.suggest(this.asker!, a.pid, a.v)
+        break
       case 'card':
+        this.sound('card')
         this.completeSale(this.atTill!)
         break
       case 'shelf':
@@ -486,8 +612,15 @@ export class Shift {
     const waiting = this.queue.length
     if (this.atTill) waiting > 1 ? add(true, `${waiting} people at the till`, `계산대에 ${waiting}명 대기 중`) : add(false, 'Customer at the till', '계산대에 손님이 있어요')
     if (this.water === 0) add(true, 'Ramyeon cooker is out of water', '라면 조리기에 물이 없어요')
-    for (const p of PRODUCTS) if (this.stock[p.id] === 0) add(true, `${p.name} sold out`, `${p.ko} 품절`)
-    const old = PRODUCTS.filter((p) => this.expired[p.id] > 0)
+    for (const c of this.customers) {
+      if (c.moving) continue
+      if (c.phase === 'lost' && c.care === 0) add(true, 'A child is crying by the jelly', '젤리 앞에서 아이가 울고 있어요')
+      if (c.phase === 'ask') add(true, 'Someone wants a ramyeon suggestion', '라면을 추천받고 싶은 손님이 있어요')
+      if (c.phase === 'where') add(true, 'Someone by the door needs directions', '문 앞에 길을 묻는 손님이 있어요')
+      if (c.phase === 'asleep') add(false, 'Someone fell asleep at the window', '창가에서 잠든 손님이 있어요')
+    }
+    for (const p of this.products) if (this.stock[p.id] === 0) add(true, `${p.name} sold out`, `${p.ko} 품절`)
+    const old = this.products.filter((p) => this.expired[p.id] > 0)
     if (old.length) add(true, `Expired: ${old.map((p) => p.name).join(', ')}`, `유통기한 지남: ${old.map((p) => p.ko).join(', ')}`)
     const crates = this.delivery.filter((d) => d === 'here').length
     if (crates) add(false, `${crates} delivery ${crates > 1 ? 'crates' : 'crate'} outside`, `밖에 배송 상자 ${crates}개`)
@@ -497,7 +630,7 @@ export class Shift {
     const dirty = this.seats.filter((s) => s.dirty).length
     if (dirty) add(dirty > 3, `${dirty} table ${dirty > 1 ? 'spots' : 'spot'} to clear`, `치울 자리 ${dirty}곳`)
     if (this.cat === 'waiting') add(false, 'Something small is waiting outside', '밖에 작은 손님이 있어요')
-    for (const p of PRODUCTS) if (this.stock[p.id] > 0 && this.stock[p.id] <= 2) add(false, `${p.name} running low`, `${p.ko} 얼마 안 남음`)
+    for (const p of this.products) if (this.stock[p.id] > 0 && this.stock[p.id] <= 2) add(false, `${p.name} running low`, `${p.ko} 얼마 안 남음`)
     if (this.water === 1) add(false, 'Cooker water is low', '조리기 물 부족')
     return out
   }
@@ -511,7 +644,8 @@ export class Shift {
     this.spawnIn -= dt
     const f = this.time / RULES.shiftSeconds
     if (this.spawnIn <= 0 && f < RULES.lastEntryFraction && this.customers.length < 10) {
-      this.spawn()
+      if (this.night > 1 && this.rng() < 0.17) this.spawnPair()
+      else this.spawn()
       const gap = f < 0.3 ? 12 : f < 0.7 ? 18 : 14
       this.spawnIn = gap * (0.7 + this.rng() * 0.6) * (this.upgrades.has('sign') ? 0.8 : 1)
     }
@@ -534,8 +668,10 @@ export class Shift {
 
   private stepAll(dt: number) {
     for (const c of this.customers) this.stepCustomer(c, dt)
+    this.converse(dt)
     this.customers = this.customers.filter((c) => c.phase !== 'gone')
     if (this.talk && !this.find(this.talk.id)) this.talk = null
+    if (this.choice && this.find(this.choice.id)?.phase !== 'where') this.choice = null
   }
 
   private trigger(id: EventId) {
@@ -551,6 +687,14 @@ export class Shift {
       case 'cat':
         if (this.cat === 'none') { this.cat = 'waiting'; this.sound('meow') }
         break
+      case 'child': {
+        const c = this.spawn({ type: CHILD, plan: [] })
+        c.phase = 'lost'
+        c.mood = 42
+        this.go(c, SHELVES.jelly.stand)
+        this.pending.push({ at: this.time + 75, run: () => this.fetchGranny(c) })
+        break
+      }
       case 'expiry':
         for (const pid of FRESH) this.expired[pid] = Math.min(this.stock[pid], 1 + Math.floor(this.rng() * 3))
         this.toast(tx("Some of today's fresh food just expired", '신선식품 일부의 유통기한이 지났어요'), 'info')
@@ -571,23 +715,134 @@ export class Shift {
   spawn(o: { type?: CustomerType; plan?: ProductId[]; model?: Model; regular?: RegularId; pay?: 'card' | 'cash'; parcel?: boolean } = {}): Customer {
     const from = this.pick(STREET)
     const type = o.type ?? this.pick(CUSTOMERS)
+    const social = this.night > 1 && !o.plan && !o.regular && !o.parcel
     const parcel = o.parcel ?? (!o.plan && this.plan.parcels && this.rng() < 0.14)
     const c: Customer = {
       id: this.nextId++, type, model: o.model ?? this.pick(type.models), regular: o.regular ?? null, look: Math.floor(this.rng() * 1000),
       x: from.x, z: from.z, heading: Math.PI, moving: false, path: [], dest: null,
-      phase: 'shop', timer: 0, mood: RULES.startMood,
+      phase: 'shop', timer: 0, mood: this.startMood,
       plan: o.plan ? [...o.plan] : parcel ? [] : this.makePlan(type), basket: [], parcel: parcel ? 'waiting' : 'none',
       pay: o.pay ?? (this.rng() < type.cashChance ? 'cash' : 'card'), tender: 0,
       reminded: false, chatted: false, idOk: false,
       born: this.rng() < 0.35 ? BORN_BY + 1 + Math.floor(this.rng() * 2) : BORN_BY - Math.floor(this.rng() * 8), entered: false,
       burner: -1, seat: -1, stays: !!o.regular || this.rng() < type.staysChance, served: false, speech: null, speechTime: 0,
+      wish: null, tries: 0, where: null, leader: 0, friend: 0, anchor: null, chatIn: 3, care: 0,
     }
+    if (social && c.plan.some(isNoodle) && this.rng() < 0.5) c.wish = this.makeWish()
+    else if (social && c.plan.length && !isNoodle(c.plan[0]) && this.rng() < 0.16) c.where = c.plan[0]
     this.customers.push(c)
     return c
   }
 
+  /** Two friends: one shops and pays, the other keeps them company. */
+  spawnPair(): [Customer, Customer] {
+    const a = this.spawn({ parcel: false })
+    a.stays = true
+    const type = this.rng() < 0.7 ? a.type : this.pick(CUSTOMERS)
+    const others = type.models.filter((m) => m !== a.model)
+    const b = this.spawn({ type, plan: [], model: others.length ? this.pick(others) : undefined })
+    // Three hairstyles for each outfit, so friends never look like twins
+    if (b.look % 3 === a.look % 3) b.look++
+    Object.assign(b, { phase: 'follow', leader: a.id, friend: a.id, x: a.x, z: a.z + 0.5 })
+    a.friend = b.id
+    return [a, b]
+  }
+
+  /** Leans towards flavours that are not in the book yet, so it can always be finished. */
+  private makeWish(): Wish {
+    const fresh = FLAVOURS.filter((f) => !this.tasted.has(f.id))
+    const target = this.pick(fresh.length && this.rng() < 0.75 ? fresh : FLAVOURS)
+    if (this.rng() < 0.35) return { line: tx(`Do you have ${target.name.en}?`, `혹시 ${target.name.ko} 있어요?`), test: (f) => f.id === target.id }
+    return this.pick(WISHES.filter((w) => w.test(target)))
+  }
+
+  private suggest(c: Customer, pid: Noodle, v: number) {
+    const f = flavour(pid, v)
+    if (!c.wish!.test(f)) {
+      c.mood -= 6
+      this.sound('error')
+      if (++c.tries > 1) return this.settle(c, tx("I'll just take this one.", '그냥 이걸로 할게요.'))
+      this.say(c, f.spice > 2 ? tx('That one would finish me.', '그거 먹으면 저 쓰러져요.') : tx('Hmm. Not quite that.', '음, 그건 좀 아닌 것 같아요.'))
+      return
+    }
+    c.mood = Math.min(100, c.mood + 20)
+    c.wish = null
+    c.plan.splice(c.plan.findIndex(isNoodle), 1)
+    this.takeFrom(c, pid, v)
+    c.phase = 'shop'
+    this.stats.helped++
+    this.stats.bonus += RULES.tip
+    this.say(c, tx('That is exactly it. How did you know?', '바로 그거예요. 어떻게 아셨어요?'))
+    if (this.tasted.has(f.id)) { this.sound('chat'); return }
+    this.tasted.add(f.id)
+    this.found.push(f.id)
+    this.sound('found')
+    this.toast(tx(`New in the flavour book: ${f.name.en} (${this.tasted.size}/${FLAVOURS.length})`, `맛 도감에 추가: ${f.name.ko} (${this.tasted.size}/${FLAVOURS.length})`), 'good')
+    const reward = BOOK_REWARDS[this.tasted.size]
+    if (reward) {
+      this.stats.bonus += reward
+      this.toast(tx(`${this.tasted.size} flavours collected: +${WON(reward)}`, `${this.tasted.size}가지 맛 달성: +${WON(reward)}`), 'good')
+    }
+  }
+
+  /** Gives up on a suggestion and takes whatever is nearest. */
+  private settle(c: Customer, line: Text) {
+    c.wish = null
+    c.phase = 'shop'
+    this.takeFrom(c, c.plan.splice(c.plan.findIndex(isNoodle), 1)[0])
+    this.say(c, line)
+  }
+
+  private wake(c: Customer, line: Text) {
+    this.seats[c.seat] = { user: 0, dirty: this.rng() < 0.65 }
+    c.seat = -1
+    this.leave(c)
+    this.say(c, line)
+  }
+
+  private fetchGranny(child: Customer) {
+    if (child.friend || child.phase !== 'lost') return
+    const g = this.spawn({ type: GRANNY, plan: [] })
+    g.phase = 'seek'
+    child.friend = g.id
+    g.friend = child.id
+    this.go(g, beside(SHELVES.jelly.stand))
+  }
+
+  private neighbours(seat: number) {
+    return SEAT_PAIRS.filter((p) => p.includes(seat)).map((p) => p.find((i) => i !== seat)!).filter((i) => i < this.seats.length)
+  }
+
+  /** Friends chat while they wait, and regulars talk to each other over a meal. */
+  private converse(dt: number) {
+    const engaged = (id: number) => this.duets.some((d) => d.a === id || d.b === id)
+    for (const c of this.customers) {
+      const l = c.phase === 'follow' && this.find(c.leader)
+      if (!l || c.moving || l.moving || l.phase === 'till' || l.phase === 'ask' || l.phase === 'where' || engaged(c.id) || (c.chatIn -= dt) > 0) continue
+      c.chatIn = 26
+      this.duets.push({ a: l.id, b: c.id, lines: this.pick(BANTER), i: 0, wait: 0 })
+    }
+    const eating = this.customers.filter((c) => c.regular && c.phase === 'eating' && !c.moving && (c.chatted || c.timer < RULES.eatSeconds + 14))
+    for (const { who, lines } of this.talk || eating.length < 2 ? [] : [...REGULAR_BANTER].sort(() => this.rng() - 0.5)) {
+      const [a, b] = who.map((id) => eating.find((c) => c.regular === id))
+      if (!a || !b || engaged(a.id) || engaged(b.id) || this.heard.has(who.join())) continue
+      this.heard.add(who.join())
+      this.duets.push({ a: a.id, b: b.id, lines, i: 0, wait: 0.5 })
+    }
+    const over: Duet[] = []
+    for (const d of this.duets) {
+      const [a, b] = [this.find(d.a), this.find(d.b)]
+      if (!a || !b || a.phase === 'leave' || b.phase === 'leave') { over.push(d); continue }
+      if (a.moving || b.moving || a.phase === 'till' || this.talk?.id === d.a || this.talk?.id === d.b || (d.wait -= dt) > 0) continue
+      if (d.i === d.lines.length) { over.push(d); d.done?.(); continue }
+      this.say(d.i % 2 ? b : a, d.lines[d.i++], 3)
+      d.wait = 3.2
+    }
+    this.duets = this.duets.filter((d) => !over.includes(d))
+  }
+
   private makePlan(type: CustomerType): ProductId[] {
-    const likes = type.likes.filter((pid) => this.plan.alcohol || !product(pid).adult)
+    const likes = [...type.likes, ...(this.season?.wants ?? [])].filter((pid) => this.onSale(pid) && (this.plan.alcohol || !product(pid).adult))
     const wanted = new Set<ProductId>()
     const size = 1 + Math.floor(this.rng() * 3)
     for (let i = 0; i < size; i++) wanted.add(this.pick(likes))
@@ -596,13 +851,17 @@ export class Shift {
 
   private stepCustomer(c: Customer, dt: number) {
     if (c.speechTime > 0 && (c.speechTime -= dt) <= 0) c.speech = null
-    const arrived = this.walk(c, dt)
+    // Friends hang back a step rather than walking inside each other
+    const l = c.leader ? this.find(c.leader) : undefined
+    const crowding = !!l?.moving && Math.hypot(l.x - c.x, l.z - c.z) < 0.62
+    const arrived = this.walk(c, crowding ? 0 : dt)
     if (!c.entered && c.z < 4) this.enter(c)
     if (['queue', 'till', 'cook', 'seat'].includes(c.phase) && !this.tutorial && this.idCheck !== c.id) {
       let rate = c.phase === 'till' ? 0.35 : 0.9
       if (!this.power) rate *= 1.3
       if (this.upgrades.has('speaker')) rate *= 0.8
       if (c.regular) rate *= 0.4
+      rate /= this.season?.patience ?? 1
       c.mood -= (rate * dt) / c.type.patience
       if (c.mood <= 0) return this.walkOut(c)
     }
@@ -617,11 +876,16 @@ export class Shift {
       }
       return
     }
+    if (c.phase === 'follow') return this.tagAlong(c)
     if (!arrived) return
     switch (c.phase) {
       case 'shop': {
         const next = c.plan[0]
-        if (next) {
+        if (c.where) {
+          c.phase = 'where'
+          c.timer = 24
+          this.go(c, ASK_SPOT)
+        } else if (next) {
           c.phase = 'pick'
           c.timer = 1.3
           this.go(c, SHELVES[next].stand)
@@ -635,10 +899,62 @@ export class Shift {
         break
       }
       case 'pick':
+        if (c.wish && isNoodle(c.plan[0]) && this.stock[c.plan[0]] > 0) {
+          c.phase = 'ask'
+          c.timer = RULES.askSeconds
+          this.say(c, c.wish.line, 9)
+          this.sound('chat')
+          break
+        }
         if ((c.timer -= dt) > 0) break
         this.takeFrom(c, c.plan.shift()!)
         c.phase = 'shop'
         break
+      case 'ask':
+        if ((c.timer -= dt) <= 0) {
+          c.mood -= 4
+          this.settle(c, tx("I'll pick one myself.", '그냥 제가 고를게요.'))
+        } else if (!c.speech) this.say(c, c.wish!.line, 9)
+        break
+      case 'where':
+        if ((c.timer -= dt) <= 0) {
+          c.where = null
+          c.mood -= 6
+          c.phase = 'shop'
+          this.say(c, tx("Never mind, I'll look around.", '괜찮아요, 찾아볼게요.'))
+        } else if (!c.speech) this.say(c, tx(`Excuse me, where is the ${product(c.where!).name.toLowerCase()}?`, `저기요, ${product(c.where!).ko} 어디 있어요?`), 9)
+        break
+      case 'detour':
+        c.phase = 'shop'
+        this.say(c, tx('It is not here…', '여기 없는데…'))
+        break
+      case 'asleep':
+        if ((c.timer -= dt) > 0 && this.time < RULES.shiftSeconds * 0.94) break
+        c.mood -= 15
+        this.wake(c, tx('The first train! Why did nobody wake me?', '첫차! 왜 아무도 안 깨워 줬지?'))
+        break
+      case 'lost':
+        if (c.care > 1 || (c.timer -= dt) > 0) break
+        c.timer = 6
+        this.say(c, this.pick(LOST.sob), 3.5)
+        this.sound('sob')
+        break
+      case 'seek': {
+        const child = this.find(c.friend)
+        if (!child) { this.leave(c); break }
+        c.phase = child.phase = 'found'
+        const kind = child.care > 0
+        const lines = !kind ? LOST.alone : child.care > 1 ? LOST.found : [LOST.found[0], LOST.found[3]]
+        this.duets.push({ a: c.id, b: child.id, lines, i: 0, wait: 0, done: () => {
+          this.leave(c)
+          this.leave(child, c.dest!)
+          if (!kind) return
+          this.stats.helped++
+          for (const x of this.customers) x.mood = Math.min(100, x.mood + 8)
+          this.toast(tx('Dana is back with her granny', '다나가 할머니를 다시 만났어요'), 'good')
+        } })
+        break
+      }
       case 'fetch': {
         const pid = this.missedDeal(c)
         if (pid && this.stock[pid] > 0) this.takeFrom(c, pid)
@@ -677,7 +993,9 @@ export class Shift {
       case 'seat': {
         const free = this.seats.flatMap((s, i) => (!s.user && !s.dirty && !(this.plan.rain && SEATS[i].outside && this.rng() < 0.5) ? [i] : []))
         if (free.length) {
-          c.seat = this.pick(free)
+          // Friends look for two seats together, and regulars like to sit by each other
+          const company = free.filter((i) => this.neighbours(i).some((k) => (c.friend ? free.includes(k) : !!c.regular && !!this.find(this.seats[k].user)?.regular)))
+          c.seat = this.pick(company.length ? company : free)
           this.seats[c.seat].user = c.id
           c.phase = 'eating'
           c.timer = RULES.eatSeconds + (c.regular ? 25 : 0)
@@ -689,7 +1007,13 @@ export class Shift {
         break
       }
       case 'eating':
-        if (this.talk?.id === c.id || (c.timer -= dt) > 0) break
+        if (this.talk?.id === c.id || (c.regular && this.duets.some((d) => d.a === c.id || d.b === c.id)) || (c.timer -= dt) > 0) break
+        if (this.night > 1 && !c.regular && !c.friend && !SEATS[c.seat].outside && this.time < RULES.shiftSeconds * 0.8 && this.rng() < 0.2 && !this.customers.some((x) => x.phase === 'asleep')) {
+          c.phase = 'asleep'
+          c.timer = RULES.napSeconds
+          c.speech = null
+          break
+        }
         this.seats[c.seat] = { user: 0, dirty: !c.regular && this.rng() < 0.65 }
         c.seat = -1
         this.leave(c)
@@ -697,6 +1021,27 @@ export class Shift {
       case 'leave':
         c.phase = 'gone'
         break
+    }
+  }
+
+  /** Keeps a friend close to whoever they came with, including at the table. */
+  private tagAlong(c: Customer) {
+    const l = this.find(c.leader)
+    if (!l || l.phase === 'leave') {
+      if (c.seat >= 0) this.seats[c.seat] = { user: 0, dirty: false }
+      c.seat = -1
+      this.leave(c, l?.dest ?? undefined)
+      return
+    }
+    if (c.seat >= 0) return
+    const seat = l.seat < 0 ? undefined : this.neighbours(l.seat).find((i) => !this.seats[i].user && !this.seats[i].dirty)
+    if (seat !== undefined) {
+      this.seats[seat].user = c.id
+      c.seat = seat
+      this.go(c, SEATS[seat])
+    } else if (l.dest && c.anchor !== l.dest) {
+      c.anchor = l.dest
+      this.go(c, beside(l.dest))
     }
   }
 
@@ -711,12 +1056,13 @@ export class Shift {
 
   private greeting(c: Customer): Text {
     if (c.parcel === 'waiting') return tx('I would like to send this parcel.', '이 택배 좀 보내려고요.')
+    if (!c.regular && this.season && this.rng() < 0.5) return this.pick(this.season.hello)
     if (!c.regular) return this.pick(c.type.hello)
     const list = REGULARS[c.regular].greetings
     return list[Math.min(this.scenes[c.regular], list.length - 1)]
   }
 
-  private takeFrom(c: Customer, pid: ProductId) {
+  private takeFrom(c: Customer, pid: ProductId, v = Math.floor(this.rng() * product(pid).variants.length)) {
     if (this.stock[pid] <= 0) {
       c.mood -= 15
       this.say(c, tx(`No ${product(pid).name.toLowerCase()} left?`, `${product(pid).ko} 없어요?`))
@@ -725,7 +1071,7 @@ export class Shift {
     const old = this.expired[pid] > 0 && this.rng() < this.expired[pid] / this.stock[pid]
     if (old) this.expired[pid]--
     this.stock[pid]--
-    c.basket.push({ pid, scanned: false, expired: old })
+    c.basket.push({ pid, scanned: false, expired: old, v })
   }
 
   private putBack(i: Item) { this.stock[i.pid] = Math.min(RULES.shelfCapacity, this.stock[i.pid] + 1) }
@@ -746,7 +1092,9 @@ export class Shift {
     c.served = true
     this.change = 0
     this.queue.shift()
+    if (c.pay === 'cash') this.sound('drawer')
     this.sound('pay')
+    this.sound('receipt')
     this.did('pay')
     this.toast(tx(`+${WON(total)}`, `+${WON(total)}`), 'good')
     if (c.basket.some((i) => i.expired)) {
@@ -761,6 +1109,10 @@ export class Shift {
     if (has(COOKED)) c.phase = 'cook'
     else if (c.regular || (c.stays && has(EAT_IN))) c.phase = 'seat'
     else this.leave(c)
+    this.effect({ name: 'sale', cash: c.pay === 'cash', total, bag: c.phase === 'leave' && c.basket.length > 0 })
+    // A friend gets a share of the shopping, so nobody sits in front of an empty table
+    const friend = this.find(c.friend)
+    if (friend?.leader === c.id && c.basket.length > 1) friend.basket = [c.basket.pop()!]
   }
 
   private walkOut(c: Customer) {
@@ -778,10 +1130,10 @@ export class Shift {
     this.leave(c)
   }
 
-  private leave(c: Customer) {
-    this.stats.ratings.push(Math.max(1, Math.min(5, Math.round(c.mood / 20))))
+  private leave(c: Customer, to = this.pick(STREET)) {
+    if (!c.leader && c.type !== CHILD) this.stats.ratings.push(Math.max(1, Math.min(5, Math.round(c.mood / 20))))
     c.phase = 'leave'
-    this.go(c, this.pick(STREET))
+    this.go(c, to)
   }
 
   private go(c: Customer, dest: Spot) {
@@ -812,8 +1164,15 @@ export class Shift {
 
   private clean() { this.stats.cleaned++; this.sound('wipe') }
   private boxCost(pid: ProductId, count: number) { return Math.round((product(pid).price * RULES.wholesale * count) / 10) * 10 }
-  private say(c: Customer, text: Text, seconds = 3.5) { c.speech = text; c.speechTime = seconds }
+  private say(c: Customer, text: Text, seconds = 3.5) {
+    c.speech = text
+    c.speechTime = seconds
+    this.voice(c, text)
+  }
+
+  private voice(c: Customer, text: Text) { this.events.push({ t: 'voice', id: c.id, model: c.model, length: text.ko.length }) }
   private pick<T>(list: readonly T[]): T { return list[Math.floor(this.rng() * list.length)] }
+  private effect(effect: Effect) { this.events.push({ t: 'effect', effect }) }
   private sound(name: SoundName) { this.events.push({ t: 'sound', name }) }
   private toast(text: Text, tone: 'good' | 'bad' | 'info') { this.events.push({ t: 'toast', text, tone }) }
 }

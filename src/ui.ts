@@ -1,12 +1,12 @@
 import * as THREE from 'three'
-import { BORN_BY, CASH_KEYS, PRODUCTS, RULES, UPGRADES, WON, product, tx, type Text, type UpgradeId } from './data'
+import { AREAS, BOOK_REWARDS, BORN_BY, CASH_KEYS, DECOR, FLAVOURS, LOCKED, PRODUCTS, RULES, UPGRADES, WON, product, tx, type DecorId, type Text } from './data'
 import type { Customer, Prompt, Shift } from './game'
-import { ending, type Save } from './save'
-import { NIGHTS, REGULARS, TUTORIAL, type RegularId } from './story'
+import { ending, type Purchase, type Save } from './save'
+import { CHAPTER_ONE, NIGHTS, REGULARS, TUTORIAL, type RegularId } from './story'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 
-export type Screen = 'loading' | 'title' | 'playing' | 'pause' | 'summary' | 'failed'
+export type Screen = 'loading' | 'title' | 'playing' | 'pause' | 'summary' | 'book' | 'failed'
 export interface Settings { lang: 'both' | 'en' | 'ko'; quality: 'auto' | 'high' | 'low'; sensitivity: number; volume: number; music: number }
 
 const KEY = 'ttowa25.settings'
@@ -27,12 +27,17 @@ function readSettings(): Settings {
 const pair = (t: Text) => t.en === t.ko ? t.en : `<span class="t"><span lang="en">${t.en}</span> <span lang="ko">${t.ko}</span></span>`
 const both = (en: string, ko: string) => pair(tx(en, ko))
 const key = (k: string) => `<kbd>${k}</kbd>`
+/** Something with a key on a keyboard that phones can tap instead. */
+const button = (command: string | number, k: string, label: string) => `<button type="button" tabindex="-1" data-do="${command}">${key(k)}<span>${label}</span></button>`
 
 export class UI {
   settings = readSettings()
   onSettings = (_: Settings) => {}
-  onBuy = (_: UpgradeId) => {}
-  private bubbles = new Map<number, { root: HTMLElement; text: HTMLElement; meter: HTMLMeterElement; said: Text | null }>()
+  onBuy = (_: Purchase) => {}
+  onArrange = (_: DecorId) => {}
+  /** True while the player is using their fingers. It follows whatever they touched last. */
+  touch = matchMedia('(hover: none) and (pointer: coarse)').matches
+  private bubbles = new Map<number, { root: HTMLElement; text: HTMLElement; meter: HTMLMeterElement; said: Text | null; tall: number; wide: number }>()
   private cache = new Map<string, string>()
   private introTimer = 0
 
@@ -47,10 +52,15 @@ export class UI {
       input.value = String(this.settings[name])
       input.addEventListener('input', () => this.change({ [name]: +input.value }))
     }
-    $('upgrades').addEventListener('click', (e) => {
-      const id = (e.target as HTMLElement).closest('button')?.dataset.id
-      if (id) this.onBuy(id as UpgradeId)
+    $('shop').addEventListener('click', (e) => {
+      const { id, show } = (e.target as HTMLElement).closest('button')?.dataset ?? {}
+      if (id) this.onBuy(id as Purchase)
+      if (show) this.onArrange(show as DecorId)
     })
+    const input = (touch: boolean) => { this.touch = touch; document.body.dataset.input = touch ? 'touch' : 'keys' }
+    input(this.touch)
+    addEventListener('pointerdown', (e) => { if (e.pointerType !== 'pen') input(e.pointerType === 'touch') }, true)
+    addEventListener('keydown', () => input(false), true)
     $('reload').addEventListener('click', () => location.reload())
     this.change({})
   }
@@ -69,11 +79,10 @@ export class UI {
 
   show(screen: Screen) {
     document.body.dataset.screen = screen
-    const focus = { title: 'start', pause: 'resume', summary: 'again', failed: 'reload' }[screen as string]
-    if (focus) $(focus).focus()
-    if (screen === 'summary') $('summary').scrollTop = 0
+    const focus = { title: 'start', pause: 'resume', summary: 'again', book: 'book-close', failed: 'reload' }[screen as string]
+    if (focus) $(focus).focus({ preventScroll: true })
+    if (screen === 'summary' || screen === 'book') $(screen).scrollTop = 0
   }
-
 
   fail(reason: 'graphics' | 'files') {
     $('failed-note').innerHTML = reason === 'graphics'
@@ -124,7 +133,7 @@ export class UI {
     this.html('money', WON(s.stats.revenue))
     this.html('served', String(s.stats.served))
     const lesson = s.tutorial
-    this.section('lesson', lesson ? `<strong>${both(`First night: job ${s.step + 1} of ${TUTORIAL.length}`, `첫날 배우기: ${s.step + 1} / ${TUTORIAL.length}`)}</strong><p>${pair(lesson.text)}</p><small>${key('T')} ${both('I know how this works', '이미 알아요, 건너뛰기')}</small>` : '')
+    this.section('lesson', lesson ? `<strong>${both(`First night: job ${s.step + 1} of ${TUTORIAL.length}`, `첫날 배우기: ${s.step + 1} / ${TUTORIAL.length}`)}</strong><p>${pair((this.touch && lesson.touch) || lesson.text)}</p>${button('skip', 'T', both('I know how this works', '이미 알아요, 건너뛰기'))}` : '')
     this.html('alerts', lesson ? '' : s.alerts.slice(0, 4).map((a) => `<li${a.urgent ? ' class="urgent"' : ''}>${pair(a.text)}</li>`).join(''))
     this.section('carrying', !s.held ? '' : s.held.kind === 'delivery' ? both('Carrying a delivery to the storeroom pallet', '배송 상자를 창고 팔레트로 옮기는 중')
       : both(`Carrying ${product(s.held.pid).name}: ${s.held.count} left`, `${product(s.held.pid).ko} 상자 운반 중: ${s.held.count}개 남음`))
@@ -133,6 +142,12 @@ export class UI {
     const id = s.find(s.idCheck)
     this.section('idcard', id ? this.idCard(id) : '')
     this.section('talk', this.talk(s))
+    this.section('where', s.choice && !s.talk && !id ? this.where(s.choice) : '')
+  }
+
+  private where({ pid, options }: NonNullable<Shift['choice']>): string {
+    const { name, ko } = product(pid)
+    return `<h2>${both(`Where is the ${name.toLowerCase()}?`, `${ko} 어디 있어요?`)}</h2><div class="answers">${options.map((area, i) => button(i, String(i + 1), pair(AREAS[area]))).join('')}</div>`
   }
 
   private idCard(c: Customer): string {
@@ -140,7 +155,7 @@ export class UI {
     return `<div class="card"><h2>${both('ID card', '신분증')}</h2><div class="face" aria-hidden="true"></div>
       <dl><div><dt>${both('Name', '이름')}</dt><dd>${both('Kim ○○', '김○○')}</dd></div><div><dt>${both('Born', '생년월일')}</dt><dd class="born">${c.born}.${day}</dd></div></dl></div>
       <p>${both(`It's ${RULES.gameYear}. Alcohol only for people born in ${BORN_BY} or earlier.`, `올해는 ${RULES.gameYear}년. 주류는 ${BORN_BY}년생까지만 살 수 있어요.`)}</p>
-      <div class="answers"><span>${key('1')} ${both('Sell it', '판매하기')}</span><span>${key('2')} ${both('Refuse', '거절하기')}</span></div>`
+      <div class="answers">${button(0, '1', both('Sell it', '판매하기'))}${button(1, '2', both('Refuse', '거절하기'))}</div>`
   }
 
   private talk(s: Shift): string {
@@ -149,8 +164,8 @@ export class UI {
     const r = REGULARS[t.who]
     const line = t.stage === 'answer' ? t.answer! : t.scene.lines[t.line]
     const next = t.stage === 'replies'
-      ? `<ol>${t.scene.replies.map((x, i) => `<li>${key(String(i + 1))} ${pair(x.text)}</li>`).join('')}</ol>`
-      : `<small>${key('E')} ${t.stage === 'answer' ? both('Back to work', '다시 일하기') : both('Go on', '계속')}</small>`
+      ? `<div class="answers">${t.scene.replies.map((x, i) => button(i, String(i + 1), pair(x.text))).join('')}</div>`
+      : button('next', 'E', t.stage === 'answer' ? both('Back to work', '다시 일하기') : both('Go on', '계속'))
     return `<h2>${pair(r.name)}</h2><p class="about">${pair(r.about)}</p><p class="line">${pair(line)}</p>${next}`
   }
 
@@ -169,8 +184,8 @@ export class UI {
     if (s.awaitingChange) {
       pay = `<div class="cash"><div class="row"><span>${both('Cash given', '받은 돈')}</span><span>${WON(c.tender)}</span></div>
         <div class="row total"><span>${both('Your change', '거스름돈')}</span><span>${WON(s.change)}</span></div>
-        <div class="drawer">${CASH_KEYS.map((k, i) => `<span>${key(String(i + 1))}${WON(k)}</span>`).join('')}</div>
-        <small><span>${key('Enter')} ${both('hand over', '건네기')}</span><span>${key('⌫')} ${both('start again', '다시 세기')}</span></small></div>`
+        <div class="drawer">${CASH_KEYS.map((k, i) => button(i, String(i + 1), WON(k))).join('')}</div>
+        <div class="handover">${button('give', 'Enter', both('Hand over', '건네기'))}${button('clear', '⌫', both('Start again', '다시 세기'))}</div></div>`
     } else if (s.allScanned) pay = `<div class="cash"><small>${both('Paying by card. Use the card reader.', '카드 결제예요. 카드 단말기를 사용하세요.')}</small></div>`
     const total = s.total(c.basket.filter((i) => i.scanned), c.parcel === 'done')
     return `<h2>${pair(c.regular ? REGULARS[c.regular].name : c.type.label)}</h2><ul>${rows}${parcel}</ul><div class="row total"><span>${both('Total', '합계')}</span><span>${WON(total)}</span></div>${dealRow}${pay}`
@@ -179,11 +194,14 @@ export class UI {
   prompt(p: Prompt | null, progress: number) {
     const el = $('prompt')
     el.hidden = !p
+    if (!p) $('use').classList.remove('ready')
     $('crosshair').classList.toggle('on', !!p && !p.disabled)
     if (!p) return
     el.classList.toggle('info', !!p.disabled)
+    $('use').classList.toggle('ready', !p.disabled)
     this.html('prompt-text', p.hold ? both(`Hold: ${p.text.en.charAt(0).toLowerCase()}${p.text.en.slice(1)}`, `길게 누르기: ${p.text.ko}`) : pair(p.text))
     el.querySelector('i')!.style.transform = `scaleX(${progress})`
+    $('use').style.setProperty('--done', String(progress))
   }
 
   toast(text: Text, tone: string) {
@@ -208,7 +226,7 @@ export class UI {
         meter.setAttribute('aria-label', 'Patience 인내심')
         root.append(text, meter)
         $('bubbles').append(root)
-        b = { root, text, meter, said: null }
+        b = { root, text, meter, said: null, tall: 0, wide: 0 }
         this.bubbles.set(c.id, b)
       }
       const waiting = ['queue', 'till', 'cook', 'seat'].includes(c.phase)
@@ -218,11 +236,12 @@ export class UI {
       const visible = near && v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.2 && (!!c.speech || waiting) && talking !== c.id
       b.root.style.visibility = visible ? 'visible' : 'hidden'
       if (!visible) continue
-      if (b.said !== c.speech) { b.said = c.speech; b.text.innerHTML = c.speech ? pair(c.speech) : '' }
       b.meter.hidden = !waiting
+      if (b.said !== c.speech) { b.said = c.speech; b.text.innerHTML = c.speech ? pair(c.speech) : ''; b.tall = b.root.offsetHeight; b.wide = b.root.offsetWidth }
       b.meter.value = c.mood
-      const x = (v.x * 0.5 + 0.5) * innerWidth
-      const y = Math.max(70, (-v.y * 0.5 + 0.5) * innerHeight)
+      const side = c.speech ? b.wide / 2 + 6 : 0
+      const x = Math.min(innerWidth - side, Math.max(side, (v.x * 0.5 + 0.5) * innerWidth))
+      const y = Math.max(b.tall + 10, (-v.y * 0.5 + 0.5) * innerHeight)
       b.root.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`
     }
   }
@@ -237,8 +256,12 @@ export class UI {
       : [tx('A rough night', '힘든 밤이었어요'), tx('Keep the queue moving first, then the shelves, then the tables.', '계산을 먼저, 그다음 진열, 그다음 자리 정리 순서로 해 보세요.')]
     $('summary-title').innerHTML = pair(title)
     $('summary-note').innerHTML = record ? both(`${note.en} That's a new best.`, `${note.ko} 최고 기록이에요!`) : pair(note)
-    $('endings').innerHTML = !early && s.night === NIGHTS.length
-      ? `<h3>${both('Six in the morning', '아침 여섯 시')}</h3>${(Object.keys(REGULARS) as RegularId[]).map((id) => `<p>${pair(ending(save, id))}</p>`).join('')}<p class="after">${both('That is the end of the story. The nights go on for as long as you like.', '이야기는 여기까지예요. 밤 근무는 원하는 만큼 계속할 수 있어요.')}</p>` : ''
+    const last = s.night === NIGHTS.length
+    const lines = (Object.keys(REGULARS) as RegularId[]).flatMap((id) => { const t = ending(save, id, last); return t ? [`<p>${pair(t)}</p>`] : [] })
+    $('endings').innerHTML = !early && (last || s.night === CHAPTER_ONE)
+      ? `<h3>${last ? both('One year later', '일 년 뒤') : both('Six in the morning', '아침 여섯 시')}</h3>${lines.join('')}<p class="after">${last
+        ? both('That is the end of the story. The nights go on for as long as you like, with a new season every other night.', '이야기는 여기까지예요. 밤 근무는 원하는 만큼 계속할 수 있고, 이틀에 한 번 새로운 계절이 찾아와요.')
+        : both('They keep coming back. The next nights follow them through the year.', '단골들은 계속 찾아와요. 다음 밤부터는 한 해를 함께 보내게 돼요.')}</p>` : ''
     const messes = s.seats.filter((x) => x.dirty).length + s.burners.filter((x) => x.dirty).length
     const rows: ([string, string, boolean?] | false)[] = [
       [both('Customers served', '응대한 손님'), String(stats.served)],
@@ -249,10 +272,12 @@ export class UI {
       stats.parcels > 0 && [both('Parcels taken', '접수한 택배'), String(stats.parcels)],
       stats.refused > 0 && [both('Under-age sales refused', '미성년자 판매 거절'), String(stats.refused)],
       stats.expiredSold > 0 && [both('Expired food sold', '기한 지난 상품 판매'), String(stats.expiredSold)],
+      stats.helped > 0 && [both('People helped', '도와준 손님'), String(stats.helped)],
+      s.found.length > 0 && [both('New in the flavour book', '맛 도감 새 기록'), `${s.found.length} (${s.tasted.size}/${FLAVOURS.length})`],
       [both('Chats', '나눈 이야기'), String(stats.chats)],
       messes > 0 && [both('Messes left behind', '못 치운 곳'), String(messes)],
       [both('Takings', '매출'), WON(stats.revenue)],
-      stats.bonus > 0 && [both('Delivery bonus', '배송 정리 수당'), WON(stats.bonus)],
+      stats.bonus > 0 && [both('Tips and bonuses', '팁과 수당'), WON(stats.bonus)],
       stats.fines > 0 && [both('Fines', '과태료'), WON(-stats.fines)],
       [both('Stock bought', '상품 매입'), WON(-stats.costs)],
       [both('Profit', '순이익'), WON(s.profit), true],
@@ -266,10 +291,31 @@ export class UI {
 
   shop(save: Save) {
     $('savings').innerHTML = both(`Savings: ${WON(save.money)}`, `모은 돈: ${WON(save.money)}`)
-    $('upgrades').innerHTML = UPGRADES.map((u) => {
-      const owned = save.upgrades.includes(u.id)
-      const short = save.money < u.price
-      return `<li><div><strong>${pair(u.name)}</strong><p>${pair(u.note)}</p></div>${owned ? `<span class="owned">${both('Yours', '구매함')}</span>` : `<button data-id="${u.id}"${short ? ' disabled' : ''} aria-label="${u.name.en} ${u.name.ko} ${WON(u.price)}">${WON(u.price)}</button>`}</li>`
+    const row = (id: Purchase, name: Text, note: Text, price: number, owned: string) =>
+      `<li><div><strong>${pair(name)}</strong><p>${pair(note)}</p></div>${owned || `<button data-id="${id}"${save.money < price ? ' disabled' : ''} aria-label="${name.en} ${name.ko} ${WON(price)}">${WON(price)}</button>`}</li>`
+    const yours = `<span class="owned">${both('Yours', '구매함')}</span>`
+    $('upgrades').innerHTML = UPGRADES.map((u) => row(u.id, u.name, u.note, u.price, save.upgrades.includes(u.id) ? yours : '')).join('')
+    $('goods').innerHTML = LOCKED.map((id) => {
+      const p = product(id)
+      return row(id, tx(p.name, p.ko), tx(`Sells for ${WON(p.price)}, starting next shift.`, `다음 근무부터 ${WON(p.price)}에 팔 수 있어요.`), p.unlock!, save.goods.includes(id) ? yours : '')
+    }).join('')
+    $('decor').innerHTML = DECOR.map((d) => {
+      const out = save.shown.includes(d.id)
+      return row(d.id, d.name, d.note, d.price, save.decor.includes(d.id) ? `<button data-show="${d.id}" aria-pressed="${out}" aria-label="${d.name.en} ${d.name.ko}">${out ? both('On show', '진열 중') : both('Put away', '보관 중')}</button>` : '')
+    }).join('')
+  }
+
+  /** The flavour book: every ramyeon in the library, filled in as people take your suggestions. */
+  book(tasted: ReadonlySet<string>) {
+    $('book-count').innerHTML = both(`${tasted.size} of ${FLAVOURS.length} flavours`, `${FLAVOURS.length}가지 중 ${tasted.size}가지`)
+    $('book-rewards').innerHTML = Object.entries(BOOK_REWARDS).map(([n, won]) => `<li${tasted.size >= +n ? ' class="done"' : ''}>${both(`${n} flavours: ${WON(won)}`, `${n}가지: ${WON(won)}`)}</li>`).join('')
+    $('flavours').innerHTML = FLAVOURS.map((f) => {
+      const { color, accent } = PRODUCTS.find((p) => p.id === f.pid)!.variants[f.v]
+      const known = tasted.has(f.id)
+      const heat = `<span class="heat" role="img" aria-label="Spice 맵기 ${f.spice}/4">${[1, 2, 3, 4].map((n) => `<i${n <= f.spice ? ' class="hot"' : ''}></i>`).join('')}</span>`
+      return known
+        ? `<li><span class="pack ${f.pid}" style="--pack:${color};--trim:${accent}" aria-hidden="true"></span><div><strong>${pair(f.name)}</strong>${heat}<p>${pair(f.note)}</p></div></li>`
+        : `<li class="unknown"><span class="pack ${f.pid}" aria-hidden="true">?</span><div><strong>${both('Not suggested yet', '아직 추천 전')}</strong><p>${f.pid === 'cup' ? both('A cup', '컵라면') : both('A packet', '봉지라면')}</p></div></li>`
     }).join('')
   }
 }

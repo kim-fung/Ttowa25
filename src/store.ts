@@ -1,13 +1,13 @@
 import * as THREE from 'three'
 import { Builder } from './build'
-import { BORN_BY, PRODUCTS, RULES, type Product } from './data'
+import { BORN_BY, FLAVOURS, PRODUCTS, RULES, type Product } from './data'
 import {
-  BASKETS, BINS, BREAKER, BURNERS, COOLER, COUNTER, CUP_TABLE, DOOR, DROPOFF, ENDS, FREEZER, FRIDGE, GONDOLA_A, GONDOLA_B, GONDOLA_C, LIBRARY, RACK, SEATS, STATION, WALLS,
-  WALL_RACK, WATER_STACK, WINDOW_BAR,
+  BASKETS, BINS, BREAKER, BURNERS, COOKER_TOP, COOLER, COUNTER, CUBBIES, CUBBY, CUP_TABLE, DOOR, DROPOFF, ENDS, FREEZER, FRIDGE, GONDOLA_A, GONDOLA_B, GONDOLA_C, LIBRARY, RACK, SEATS, STATION, WALLS,
+  UPPER, WALL_RACK, WATER_STACK, WINDOW_BAR,
 } from './layout'
 import { CEILING, type Materials } from './materials'
-import { PALETTE, lottery, shade, text, type Draw } from './paint'
-import { CUBBY, TIERS, UPPER } from './stock'
+import { PALETTE, PEN, lottery, shade, text, type Draw } from './paint'
+import { TIERS } from './stock'
 
 const WHITE = '#e2e1dd'
 const DARK = '#2c3036'
@@ -59,6 +59,17 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
   b.box(steel, '#9aa0a6', 0.06, 2.15, 0.22, -5.4, 1.075, -4.6)
   b.box(steel, '#9aa0a6', 0.06, 2.15, 0.22, -4.2, 1.075, -4.6)
   for (const x of [-5.99, 5.99]) b.box(gloss, '#6d6a66', 0.02, 0.1, 9, x, 0.05, 0)
+
+  /* Tiles up to elbow height wherever the wall is bare, finished with a coloured row */
+  const tiled = (width: number, x: number, z: number, ry: number, top = 1.08) => b.at(x, 0, z, ry, () => {
+    b.sheet(m.inside.tiles, width, top - 0.1, 0, (top + 0.1) / 2, 0, 0.9)
+    b.box(gloss, PALETTE.persimmon, width, 0.045, 0.014, 0, top + 0.022, 0.005)
+    b.box(gloss, '#f1ece0', width, 0.02, 0.018, 0, top + 0.055, 0.006)
+  })
+  tiled(2.95, -5.985, 3.03, Math.PI / 2)
+  tiled(1.1, 5.985, -3.25, -Math.PI / 2)
+  tiled(0.72, 5.985, -0.34, -Math.PI / 2)
+  tiled(1, -3.7, -4.485, 0)
 
   /* Lit band above the wall units, like the striped canopies in older Korean stores */
   const band = (w: number, x: number, z: number, ry: number) => b.at(x, 2.55, z, ry, () => {
@@ -129,7 +140,10 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
   }
   const doors = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.74), m.glassIn)
   doors.position.set(4.7, 1.14, FRIDGE.z1 + 0.004)
-  scene.add(doors)
+  const mist = new THREE.Mesh(doors.geometry, m.inside.mist)
+  mist.position.set(4.7, 1.14, FRIDGE.z1 + 0.007)
+  mist.renderOrder = 1
+  scene.add(doors, mist)
 
   /* Shelves, price rails and little price tickets */
   const rnd = lottery(21)
@@ -208,16 +222,23 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
       b.box(gloss, '#ffffff', half * 2, 0.036, 0.01, 0, y - 0.017, 0.004)
     }
     for (let c = 0; c <= columns; c++) b.box(gloss, cream, 0.022, top - foot, 0.36, -half + c * CUBBY.w, (top + foot) / 2, -0.178)
-    for (let c = 0; c < columns; c++) for (const y of tiers) {
-      const x = -half + c * CUBBY.w
-      ticket('#ffffff', 0.12, 0.03, x + 0.1, y - 0.017, 0.0105)
-      ticket('#2f343b', 0.05, 0.01, x + 0.075, y - 0.017, 0.012)
-      const heat = Math.floor(rnd() * 5)
-      for (let i = 0; i < heat; i++) ticket('#d1321f', 0.013, 0.013, x + 0.2 + i * 0.021, y - 0.017, 0.0102, 0.785)
-    }
   })
   library(5, TIERS.library, (LIBRARY.z0 + LIBRARY.z1) / 2, 0)
-  library(UPPER.columns, UPPER.rows, UPPER.z0 + (UPPER.columns * CUBBY.w) / 2, UPPER.rows[0] - 0.022)
+  const above = UPPER.rows.map((r) => CUBBY.base + CUBBY.h * r)
+  library(UPPER.columns, above, UPPER.z0 + (UPPER.columns * CUBBY.w) / 2, above[0] - 0.022)
+  // Every flavour is labelled with its name and how spicy it is
+  const labels = new Map(FLAVOURS.map((f) => [f.id, m.inside.notes.sign(0.5, 0.044, 400, (g, w, h) => {
+    g.fillStyle = f.spice > 3 ? '#1d1a19' : '#fffaf0'
+    g.fillRect(0, 0, w, h)
+    const ink = f.spice > 3 ? '#fff3dc' : '#22304f'
+    text(g, f.name.ko, w * 0.02, h * 0.54, h * 0.84, ink, { align: 'left', max: w * 0.34 })
+    text(g, f.name.en, w * 0.38, h * 0.56, h * 0.6, ink, { align: 'left', max: w * 0.36 })
+    for (let i = 0; i < 4; i++) {
+      g.fillStyle = i < f.spice ? '#e0301e' : 'rgba(128,120,110,.35)'
+      g.beginPath(); g.moveTo(w * (0.79 + i * 0.054), h * 0.2); g.quadraticCurveTo(w * (0.83 + i * 0.054), h * 0.3, w * (0.812 + i * 0.054), h * 0.88); g.quadraticCurveTo(w * (0.785 + i * 0.054), h * 0.6, w * (0.79 + i * 0.054), h * 0.2); g.fill()
+    }
+  })]))
+  for (const c of CUBBIES) b.add(m.inside.paper, '#fff', labels.get(`${c.pid}${c.v}`)!, c.x + 0.0105, c.y - 0.02, c.z, { ry: Math.PI / 2 })
   const best = (n: number, column: number, row: number) => {
     const from = signs.sign(0.13, 0.13, 110, (g, w, h) => {
       g.fillStyle = '#ffd22e'
@@ -329,8 +350,12 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
   b.round(gloss, DARK, 0.04, 0.22, 0.06, 3.76, 1.1, 2.75)
   b.round(gloss, DARK, 0.03, 0.32, 0.48, 3.72, 1.28, 2.75, 0.012, { rz: 0.12 })
   b.round(steel, '#3f444b', 0.42, 0.13, 0.42, 3.76, 0.86, 2.75, 0.01)
-  b.round(gloss, '#22262b', 0.07, 0.17, 0.09, 3.78, 1.06, 2.28, 0.025, { rz: 0.3 })
-  b.box(glow, '#ff3b2a', 0.01, 0.02, 0.05, 3.745, 1.11, 2.28)
+  b.round(gloss, '#22262b', 0.1, 0.03, 0.12, 3.84, 0.99, 2.28, 0.012)
+  b.round(gloss, '#2d3238', 0.03, 0.09, 0.07, 3.87, 1.03, 2.28, 0.01, { rz: -0.2 })
+  // Receipt printer
+  b.round(gloss, '#e9e7e1', 0.17, 0.12, 0.15, 3.86, 1.03, 3.14, 0.02)
+  b.box(matte, '#1b1d20', 0.02, 0.006, 0.1, 3.85, 1.0915, 3.14)
+  b.box(glow, '#59e08a', 0.004, 0.008, 0.012, 3.946, 1.06, 3.19)
   // Card terminal
   b.round(gloss, '#24282e', 0.17, 0.04, 0.1, 3.55, 1.005, 0.55, 0.014, { rz: -0.3 })
   b.box(glow, '#9fe0c4', 0.06, 0.004, 0.075, 3.51, 1.014, 0.55, { rz: -0.3 })
@@ -423,13 +448,13 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
     b.round(gloss, '#17191c', 0.46, 0.09, 0.5, -5.62, 0.972, z, 0.02)
     b.tube(gloss, '#2a2d31', 0.165, 0.165, 0.004, -5.62, 1.019, z, undefined, 28)
     b.tube(glow, '#7a2416', 0.15, 0.15, 0.002, -5.62, 1.0215, z, undefined, 28)
-    b.round(gloss, '#23272c', 0.1, 0.5, 0.42, -5.92, 1.25, z, 0.015)
-    b.box(glow, '#ffb14a', 0.004, 0.045, 0.13, -5.868, 1.38, z - 0.05)
-    b.tube(steel, '#c5cacf', 0.012, 0.012, 0.16, -5.8, 1.43, z, { rz: Math.PI / 2 })
-    b.tube(steel, '#c5cacf', 0.012, 0.012, 0.09, -5.73, 1.39, z)
+    b.round(gloss, '#23272c', 0.1, 0.45, 0.42, -5.92, 1.225, z, 0.015)
+    b.box(glow, '#ffb14a', 0.004, 0.045, 0.13, -5.868, 1.34, z - 0.05)
+    b.tube(steel, '#c5cacf', 0.012, 0.012, 0.16, -5.8, 1.39, z, { rz: Math.PI / 2 })
+    b.tube(steel, '#c5cacf', 0.012, 0.012, 0.09, -5.73, 1.35, z)
   })
-  b.round(gloss, '#f4f6f6', 0.34, 0.62, 0.4, -5.74, 1.24, 0.1, 0.03)
-  b.box(gloss, DARK, 0.012, 0.48, 0.1, -5.567, 1.26, 0.1)
+  b.round(gloss, '#f4f6f6', 0.34, COOKER_TOP - 0.93, 0.4, -5.74, (COOKER_TOP + 0.93) / 2, 0.1, 0.03)
+  b.box(gloss, DARK, 0.012, 0.4, 0.1, -5.567, 1.22, 0.1)
   b.box(steel, '#c5cacf', 0.05, 0.03, 0.03, -5.55, 0.98, 0.1)
   // Bowls, chopsticks, kimchi and tissues for anyone cooking
   for (let i = 0; i < 7; i++) b.lathe(steel, '#e6e2d8', [[0, 0], [0.075, 0], [0.11, 0.055], [0.114, 0.056]], -5.7, 0.93 + i * 0.014, 1.42, 20)
@@ -535,15 +560,76 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
     b.add(matte, '#2a2017', new THREE.TorusGeometry(0.026, 0.007, 6, 12, Math.PI), ux, 0.87, uz, { ry: i })
   }
 
+  /* Notes people have left around the place */
+  const PAPERS = { yellow: '#ffe98a', pink: '#ffc4cf', white: '#fbf8ef', blue: '#cfe6f5', card: '#c9a26d' }
+  const note = (paper: keyof typeof PAPERS, w: number, ko: string[], en: string, x: number, y: number, z: number, ry: number, tilt = 0, tape = true, ink = '#27324d') => {
+    const h = w * (0.3 + ko.length * 0.2)
+    const geo = m.inside.notes.sign(w, h, Math.min(420, w * 900), (g, pw, ph) => {
+      g.fillStyle = PAPERS[paper]
+      g.fillRect(0, 0, pw, ph)
+      const curl = g.createLinearGradient(0, 0, pw * 0.3, ph)
+      curl.addColorStop(0, 'rgba(255,255,255,.28)'); curl.addColorStop(0.5, 'rgba(255,255,255,0)'); curl.addColorStop(1, 'rgba(80,50,20,.16)')
+      g.fillStyle = curl
+      g.fillRect(0, 0, pw, ph)
+      const step = (ph * 0.68) / ko.length
+      ko.forEach((line, i) => text(g, line, pw / 2, ph * 0.08 + step * (i + 0.5), step * 0.98, ink, { max: pw * 0.9, font: PEN }))
+      text(g, en, pw / 2, ph * 0.86, ph * 0.16, ink, { max: pw * 0.92, font: PEN })
+    })
+    b.at(x, y, z, ry, () => {
+      b.add(m.inside.paper, '#fff', geo, 0, 0, 0.002, { rz: tilt })
+      if (!tape) return
+      const lift = h / 2 - 0.004
+      b.box(matte, '#e9e2c8', 0.05, 0.018, 0.001, -Math.sin(tilt) * lift, Math.cos(tilt) * lift, 0.004, { rz: tilt + 0.12 })
+    })
+  }
+  const [LEFT, RIGHT, IN] = [Math.PI / 2, -Math.PI / 2, Math.PI]
+  note('yellow', 0.2, ['잘할 수', '있을 거예요!'], 'You will be fine. - Boss', 5.955, 1.23, 2.05, RIGHT, 0.06, false)
+  note('pink', 0.16, ['신분증', '꼭 확인!'], 'Check ID!!', 5.955, 1.24, 2.32, RIGHT, -0.08, false, '#a3202b')
+  note('blue', 0.18, ['커피머신', '살살 다루기'], 'Be gentle with it', 5.955, 1.23, 1.02, RIGHT, 0.04, false)
+  note('white', 0.36, ['우유는 오래된 것부터', '앞으로 꺼내 주세요'], 'Oldest milk to the front, please', 3.2, 1.72, -3.796, 0, 0.03)
+  note('white', 0.34, ['문 꼭 닫아 주세요', '음료가 더워해요'], 'Close the door. The drinks get hot.', 5.35, 1.78, FRIDGE.z1 + 0.018, 0, -0.03)
+  note('card', 0.4, ['사다리에', '올라가지 마세요'], 'Please do not climb. We tried.', LIBRARY.x1 + 0.2, 1.2, LIBRARY.z1 - 5 * CUBBY.w + 0.15, LEFT, 0.05, false, '#3b2414')
+  note('yellow', 0.3, ['뜨거워요!', '진짜로요'], 'Hot! Really.', -5.975, 1.16, 1.3, LEFT, -0.05, true, '#a3202b')
+  note('white', 0.34, ['국물은 여기', '버리지 마세요 ㅠㅠ'], 'No soup in the bins, please', -5.985, 1.36, 2.44, LEFT, 0.04)
+  note('white', 0.42, ['고양이 밥 주지 마세요', '(제가 벌써 줬어요)'], 'Do not feed the cat. I already did.', 0.7, 1.62, 4.47, IN, 0.04)
+  note('pink', 0.34, ['화장실은', '길 건너 빨래방 옆'], 'Toilets: across, by the laundry', 3.1, 1.5, 4.47, IN, -0.05)
+  note('white', 0.3, ['잔돈 필요하면', '말씀하세요'], 'Just ask for change', 3.207, 0.78, 2.15, RIGHT, -0.03)
+  note('card', 0.34, ['여기 1박스만!', '두 박스 금지'], 'One box at a time', -5.985, 1.62, -6.05, LEFT, -0.04, true, '#3b2414')
+  note('blue', 0.24, ['오늘도', '수고했어'], 'Good work tonight', -5.985, 1.62, -6.6, LEFT, 0.07)
+  note('yellow', 0.2, ['차단기 내려가면', '이거 올리기!'], 'Push this up', BREAKER.x + 0.07, 1.2, BREAKER.z, LEFT, -0.04, false)
+
+  /* Things that collect on the walls of a real shop */
+  const socket = (x: number, y: number, z: number, ry: number) => b.at(x, y, z, ry, () => {
+    b.round(gloss, '#f4f1e8', 0.12, 0.08, 0.012, 0, 0, 0.006, 0.004)
+    for (const dx of [-0.028, 0.028]) { b.tube(matte, '#d5d1c6', 0.019, 0.019, 0.003, dx, 0, 0.012, { rx: Math.PI / 2 }, 14); for (const s of [-1, 1]) b.tube(matte, '#25272a', 0.0028, 0.0028, 0.002, dx + s * 0.008, 0, 0.0142, { rx: Math.PI / 2 }, 6) }
+  })
+  socket(-5.985, 0.42, 1.86, LEFT); socket(5.985, 1.08, 0.86, RIGHT); socket(-3.95, 0.4, -4.485, 0)
+  // Surface-mounted cable duct, painted over more than once
+  b.box(matte, '#ebe6da', 0.024, 2.1, 0.034, -5.985, 1.42, 1.72)
+  b.box(matte, '#ebe6da', 0.024, 0.034, 1.4, 5.985, 2.3, -0.2)
+  b.box(matte, '#ebe6da', 0.034, 1.9, 0.024, -4.12, 1.35, -4.488)
+  b.round(gloss, '#efece3', 0.02, 0.12, 0.09, -5.985, 1.42, 1.92, 0.005)
+  b.box(glow, '#a9d8c0', 0.004, 0.026, 0.05, -5.974, 1.44, 1.92)
+  // Round mirror for seeing round the shelves
+  b.at(5.62, 2.2, -3.45, -Math.PI / 4 - 0.25, () => {
+    b.tube(matte, '#d8481f', 0.235, 0.235, 0.02, 0, 0, 0, { rx: Math.PI / 2 }, 32)
+    b.add(m.inside.mirror, '#ffffff', new THREE.SphereGeometry(0.42, 28, 10, 0, 7, 0, 0.55).rotateX(Math.PI / 2).translate(0, 0, -0.352), 0, 0, 0)
+    b.box(steel, '#8d9297', 0.02, 0.02, 0.3, 0, 0, -0.15)
+  })
+  // Boxes nobody has flattened yet, and a price gun left on a shelf
+  b.at(2.94, 0, -3.62, 0.12, () => {
+    b.round(matte, '#c39a6b', 0.4, 0.3, 0.3, 0, 0.15, 0, 0.006)
+    b.round(matte, '#b88d5e', 0.34, 0.24, 0.28, 0.02, 0.42, 0.01, 0.006, { ry: 0.25 })
+    b.box(matte, '#e0c897', 0.05, 0.002, 0.281, 0.02, 0.541, 0.01, { ry: 0.25 })
+  })
+  b.round(gloss, '#2b67a8', 0.05, 0.1, 0.13, 1.38, 1.6, -2.32, 0.015, { rz: 1.5, ry: 0.4 })
+  b.round(gloss, '#e4e0d2', 0.045, 0.05, 0.05, 1.32, 1.575, -2.36, 0.02, { ry: 0.4 })
+
   /* Storeroom */
   const tiers = [0.15, 0.86, 1.57]
   for (const y of tiers) b.block(steel, '#8b9299', RACK, y - 0.035, y)
   for (const x of [RACK.x0, RACK.x1]) for (const z of [RACK.z0 + 0.03, RACK.z1 - 0.03]) b.box(steel, '#6d747b', 0.045, 2.2, 0.045, x, 1.1, z)
-  PRODUCTS.forEach((p, i) => {
-    const s = crateSpot(i)
-    b.round(matte, '#c39a6b', 0.78, 0.5, 0.52, s.x, s.y, s.z, 0.008, { shade: (_x, y) => 0.78 + 0.22 * (y / 0.5 + 0.5) })
-    sign(print, 0.77, 0.49, 256, cartonFace(p), s.x, s.y, s.z + 0.262)
-  })
+  PRODUCTS.forEach((p, i) => { if (!('unlock' in p)) carton(b, m, p, crateSpot(i)) })
   sign(print, 1.1, 0.26, 330, (g, w, h) => { g.fillStyle = '#27406e'; g.fillRect(0, 0, w, h); text(g, '창고', w * 0.24, h * 0.52, h * 0.66, '#fff'); text(g, 'Storeroom', w * 0.68, h * 0.54, h * 0.42, '#fff', { max: w * 0.55 }) }, -4.8, 2.3, -4.49)
   b.round(steel, '#a9afb4', 0.07, 0.42, 0.32, BREAKER.x + 0.03, 1.45, BREAKER.z, 0.01)
   sign(print, 0.26, 0.12, 200, (g, w, h) => { g.fillStyle = '#f5c518'; g.fillRect(0, 0, w, h); text(g, '차단기 Breaker', w / 2, h * 0.52, h * 0.44, '#1b1b1b', { max: w * 0.9 }) }, BREAKER.x + 0.068, 1.56, BREAKER.z, Math.PI / 2)
@@ -572,9 +658,17 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
   b.flush(scene, true)
 }
 
+/** Width given to each box in the storeroom. */
+export const CRATE = 0.75
+
 export const crateSpot = (i: number) => {
-  const row = i < 6 ? 1 : i < 11 ? 0 : 2
-  const n = row === 1 ? i : row === 0 ? i - 6 : i - 11
-  const count = row === 1 ? 6 : 5
-  return { x: (RACK.x0 + RACK.x1) / 2 + (n - (count - 1) / 2) * 0.87, y: [0.15, 0.86, 1.57][row] + 0.251, z: -7.66 }
+  const row = i < 7 ? 1 : i < 14 ? 0 : 2
+  const n = i % 7
+  return { x: (RACK.x0 + RACK.x1) / 2 + (n - 3) * CRATE, y: [0.15, 0.86, 1.57][row] + 0.251, z: -7.66 }
+}
+
+/** One product's box on the storeroom rack. */
+export function carton(b: Builder, m: Materials, p: Product, at: { x: number; y: number; z: number }) {
+  b.round(m.inside.matte, '#c39a6b', 0.7, 0.5, 0.52, at.x, at.y, at.z, 0.008, { shade: (_x, y) => 0.78 + 0.22 * (y / 0.5 + 0.5) })
+  b.add(m.inside.paper, '#fff', m.inside.notes.sign(0.69, 0.49, 256, cartonFace(p)), at.x, at.y, at.z + 0.262)
 }

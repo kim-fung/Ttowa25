@@ -140,9 +140,11 @@ export function buildCar(b: Builder, m: Materials, color: string, taxi: boolean)
   for (const s of [1, -1]) b.add(lit, '#fff', signs.sign(0.4, 0.12, 128, (g, w, h) => { g.fillStyle = '#ffd98a'; g.fillRect(0, 0, w, h); text(g, '택시 TAXI', w / 2, h * 0.54, h * 0.74, '#3a2400', { max: w * 0.92 }) }), -0.1 + s * 0.085, 1.56, 0, { ry: s * (Math.PI / 2) })
 }
 
+export type Weather = 'clear' | 'rain' | 'snow' | 'petals'
+
 export interface Street {
   taxi: THREE.Group
-  update(dt: number, raining: boolean, dawn: number, level: number): void
+  update(dt: number, weather: Weather, dawn: number, level: number): void
 }
 
 export function buildStreet(scene: THREE.Scene, m: Materials, calm: boolean): Street {
@@ -288,7 +290,7 @@ export function buildStreet(scene: THREE.Scene, m: Materials, calm: boolean): St
     b.add(print, '#fff', signs.sign(w, 0.56, 420, shopSign(name, en, color, '#f4efe2')), 0, 2.95, 0.205)
   })
   b.sheet(brick, 9, 9, 10.9, 4.5, 4.5, 2.6, undefined, '#b9a79a')
-  shutter(9.3, 4.6, 4.52, 0, '행복세탁소', 'Laundry', '#1f5a4d')
+  shutter(9.3, 4.6, 4.52, 0, '꽃마을화원', 'Flowers', '#1f5a4d')
   for (const x of [8.2, 10.6, 13]) window(x, 5.6, 4.52, 1.5, 1.2, rnd() < 0.5 ? LIGHTS[1] : null)
   airCon(9.4, 4.7, 4.52)
   b.sheet(brick, 12.8, 10.6, -6.21, 5.3, -1.8, 2.6, { ry: -Math.PI / 2 }, '#8f99ab')
@@ -300,7 +302,7 @@ export function buildStreet(scene: THREE.Scene, m: Materials, calm: boolean): St
   /* Across the road */
   const SHOPS: { ko: string; en: string; bg: string; ink: string; open: boolean }[] = [
     { ko: '별빛노래방', en: 'Karaoke', bg: '#3a1460', ink: '#ff8fd0', open: true }, { ko: '우리동네치킨', en: 'Fried chicken', bg: '#a3201a', ink: '#ffe27a', open: true },
-    { ko: '24시 약국', en: 'Pharmacy', bg: '#f4f7f4', ink: '#1c8a53', open: true }, { ko: '대박부동산', en: 'Real estate', bg: '#25466e', ink: '#f4efe2', open: false },
+    { ko: '24시 약국', en: 'Pharmacy', bg: '#f4f7f4', ink: '#1c8a53', open: true }, { ko: '24시 옥자빨래방', en: 'Laundry', bg: '#e4f1f5', ink: '#1f5f8a', open: true },
     { ko: '할매국밥', en: 'Rice soup', bg: '#f2e3bd', ink: '#8a1f12', open: true }, { ko: '미소미용실', en: 'Hair salon', bg: '#30323a', ink: '#f7c7d4', open: false }, { ko: '스타PC방', en: 'PC room', bg: '#0f2344', ink: '#6fe0ff', open: true },
   ]
   const across = new THREE.Vector3()
@@ -463,27 +465,63 @@ export function buildStreet(scene: THREE.Scene, m: Materials, calm: boolean): St
   const spots = Array.from({ length: 90 }, () => ({ x: 0, z: 0, age: Math.random() }))
   const m4 = new THREE.Matrix4()
 
-  let wet = -1
+  /* Snow and petals share one set of drifting flecks */
+  const FLECKS = 620
+  const drift = new Float32Array(FLECKS * 3)
+  for (let i = 0; i < drift.length; i += 3) drift.set([(Math.random() - 0.5) * 34, Math.random() * 8, 4.95 + Math.random() * 13], i)
+  const driftGeo = new THREE.BufferGeometry()
+  driftGeo.setAttribute('position', new THREE.BufferAttribute(drift, 3).setUsage(THREE.DynamicDrawUsage))
+  const fleck = canvasTexture(32, 32, (g) => {
+    const r = g.createRadialGradient(16, 16, 2, 16, 16, 15)
+    r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.55, 'rgba(255,255,255,.85)'); r.addColorStop(1, 'rgba(255,255,255,0)')
+    g.fillStyle = r; g.fillRect(0, 0, 32, 32)
+  })
+  const flecks = new THREE.Points(driftGeo, new THREE.PointsMaterial({ map: fleck, size: 0.075, transparent: true, depthWrite: false }))
+  flecks.frustumCulled = false
+  scene.add(flecks)
+  let age = 0
+
+  let last: Weather | null = null
+  const GROUND = {
+    clear: ['#aab1bd', '#b4bccb', 0.85, 0.95, 1], petals: ['#aab1bd', '#b9bccb', 0.85, 0.95, 1],
+    rain: ['#838b98', '#929bab', 0.34, 0.42, 0.5], snow: ['#b9c2d0', '#eef3fb', 0.7, 0.9, 0.7],
+  } as const
   return {
     taxi,
-    update(dt, raining, dawn, level) {
+    update(dt, weather, dawn, level) {
       const uniforms = (sky.material as THREE.ShaderMaterial).uniforms
       uniforms.top.value.lerpColors(night[0], morning[0], dawn)
       uniforms.low.value.lerpColors(night[1], morning[1], dawn)
       fog.color.copy(uniforms.low.value).multiplyScalar(0.7)
       halos[0].material.opacity = 0.3 * level
-      if (wet !== +raining) {
-        wet = +raining
-        asphalt.roughness = raining ? 0.34 : 0.85
-        pavement.roughness = raining ? 0.42 : 0.95
-        asphalt.color.set(raining ? '#838b98' : '#aab1bd')
-        pavement.color.set(raining ? '#929bab' : '#b4bccb')
-        asphalt.normalScale.setScalar(raining ? 0.45 : 1)
-        pavement.normalScale.setScalar(raining ? 0.5 : 1)
+      if (last !== weather) {
+        last = weather
+        const [road, path, roadRough, pathRough, relief] = GROUND[weather]
+        asphalt.roughness = roadRough
+        pavement.roughness = pathRough
+        asphalt.color.set(road)
+        pavement.color.set(path)
+        asphalt.normalScale.setScalar(relief)
+        pavement.normalScale.setScalar(relief)
+        flecks.material.color.set(weather === 'petals' ? '#ffc3d6' : '#f4f8ff')
+        flecks.material.size = weather === 'petals' ? 0.085 : 0.07
       }
-      rain.visible = rings.visible = raining
-      if (!raining || !dt) return
+      rain.visible = rings.visible = weather === 'rain'
+      flecks.visible = weather === 'snow' || weather === 'petals'
+      if (!dt) return
       const slow = calm ? 0.35 : 1
+      if (flecks.visible) {
+        age += dt * slow
+        const fall = weather === 'snow' ? 0.95 : 0.6
+        for (let i = 0; i < drift.length; i += 3) {
+          drift[i] += Math.sin(age * 0.9 + i) * dt * 0.35 * slow + dt * (weather === 'petals' ? 0.5 : 0.12) * slow
+          if (drift[i] > 17) drift[i] -= 34
+          drift[i + 1] -= dt * fall * slow * (0.7 + (i % 7) * 0.09)
+          if (drift[i + 1] < -0.05) drift[i + 1] += 8
+        }
+        driftGeo.attributes.position.needsUpdate = true
+      }
+      if (weather !== 'rain') return
       for (let i = 1; i < drops.length; i += 6) {
         let y = drops[i] - dt * 10.5 * slow
         if (y < -0.1) y += 9
