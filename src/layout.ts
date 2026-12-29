@@ -1,4 +1,4 @@
-import { PRODUCTS, type ProductId } from './data'
+import { PRODUCTS, type Fixture, type ProductId } from './data'
 
 // Metres. +z is the street, -z is the storeroom, +x is the till.
 export interface Rect { x0: number; x1: number; z0: number; z1: number }
@@ -10,13 +10,19 @@ const rect = (x0: number, x1: number, z0: number, z1: number): Rect => ({ x0, x1
 export const BOUNDS = rect(-8, 8, -8, 10)
 
 export const COOLER = rect(-3.2, 3.2, -4.5, -3.8)
-export const GONDOLA = rect(-3.4, 1.8, -1.3, -0.7)
+export const FRIDGE = rect(3.4, 6, -4.5, -3.8)
+export const GONDOLA_A = rect(-3.4, 1.8, -1.45, -0.65)
+export const GONDOLA_B = rect(-3.4, 1.2, 1.1, 1.9)
 export const COUNTER = rect(3.2, 4, -0.4, 4.5)
 export const BACKBAR = rect(5.6, 6, 0, 4)
 export const STATION = rect(-6, -5.3, -1.4, 1.6)
-export const WINDOW_BAR = rect(-5.4, -0.4, 4.05, 4.5)
-export const RACK = rect(-5.9, -0.6, -8, -7.3)
-export const TABLE = rect(-3.9, -3.1, 6.2, 7)
+export const BINS = rect(-6, -5.5, 2.1, 3.1)
+export const WINDOW_BAR = rect(-5.4, -0.5, 4.05, 4.5)
+export const FREEZER = rect(-0.3, 0.8, 3.8, 4.5)
+export const RACK = rect(-5.7, -0.4, -8, -7.35)
+export const TABLES = [rect(-3.9, -3.1, 6.2, 7), rect(-6.7, -5.9, 6.6, 7.4)]
+export const PALLET = rect(5, 6, 4.75, 5.5)
+export const POLE = rect(7.1, 7.4, 9.1, 9.4)
 export const DOOR = { x0: 1.1, x1: 2.7, z: 4.55 }
 
 export const WALLS: Rect[] = [
@@ -31,33 +37,37 @@ export const WALLS: Rect[] = [
 
 export const COLLIDERS: Rect[] = [
   ...WALLS,
-  COOLER, GONDOLA, COUNTER, BACKBAR, STATION, WINDOW_BAR, RACK, TABLE,
+  COOLER, FRIDGE, GONDOLA_A, GONDOLA_B, COUNTER, BACKBAR, STATION, BINS, WINDOW_BAR, FREEZER, RACK, PALLET, POLE, ...TABLES,
   rect(-8, -6.2, -8, 4.6),
   rect(6.2, 8, -8, 4.6),
   rect(0.2, 6.2, -8, -4.7),
 ]
 
-export const SECTION_WIDTH = { cooler: 1.6, gondola: 1.3 }
+export const FIXTURES: Record<Fixture, { rect: Rect; width: number }> = {
+  cooler: { rect: COOLER, width: 1.6 },
+  fridge: { rect: FRIDGE, width: 0.65 },
+  gondolaA: { rect: GONDOLA_A, width: 1.3 },
+  gondolaB: { rect: GONDOLA_B, width: 1.15 },
+}
 
 const FACE = { street: 0, till: Math.PI / 2, back: Math.PI, left: -Math.PI / 2 }
 
 export const SHELVES = Object.fromEntries(
-  (['cooler', 'gondola'] as const).flatMap((fixture) =>
+  (Object.keys(FIXTURES) as Fixture[]).flatMap((fixture) =>
     PRODUCTS.filter((p) => p.fixture === fixture).map((p, i) => {
-      const base = fixture === 'cooler' ? COOLER : GONDOLA
-      const w = SECTION_WIDTH[fixture]
-      const x = base.x0 + w * (i + 0.5)
-      return [p.id, { fixture, x, front: base.z1, stand: { x, z: base.z1 + 0.6, face: FACE.back } }]
+      const { rect: base, width } = FIXTURES[fixture]
+      const x = base.x0 + width * (i + 0.5)
+      return [p.id, { fixture, x, width, front: base.z1, stand: { x: Math.min(x, 5.7), z: base.z1 + 0.6, face: FACE.back } }]
     }),
   ),
-) as Record<ProductId, { fixture: 'cooler' | 'gondola'; x: number; front: number; stand: Spot }>
+) as Record<ProductId, { fixture: Fixture; x: number; width: number; front: number; stand: Spot }>
 
 export const QUEUE: Spot[] = [
   { x: 2.5, z: 1.6, face: FACE.till },
   { x: 2.5, z: 0.7, face: FACE.street },
   { x: 2.5, z: -0.2, face: FACE.street },
-  { x: 1.6, z: 0.3, face: FACE.till },
-  { x: 0.7, z: 0.3, face: FACE.till },
+  { x: 1.6, z: 0.2, face: FACE.till },
+  { x: 0.7, z: 0.2, face: FACE.till },
 ]
 
 export const BURNERS: Spot[] = [
@@ -72,8 +82,18 @@ export const SEATS: (Spot & { outside: boolean })[] = [
   { x: -1.4, z: 3.65, face: FACE.street, outside: false },
   { x: -4.45, z: 6.6, face: FACE.till, outside: true },
   { x: -2.55, z: 6.6, face: FACE.left, outside: true },
+  { x: -7.25, z: 7, face: FACE.till, outside: true },
+  { x: -5.35, z: 7, face: FACE.left, outside: true },
 ]
-export const SEAT_WAIT: Spot = { x: -2.2, z: 1.8, face: FACE.street }
+/** The last two seats only open with the second outdoor table. */
+export const BASE_SEATS = 5
+export const SEAT_WAIT: Spot = { x: -0.6, z: 2.9, face: FACE.left }
+
+export const PUDDLES: Point[] = [{ x: 1.9, z: 3.2 }, { x: 1.55, z: 2.55 }, { x: 2.25, z: 2.7 }]
+export const CRATES: Point[] = [{ x: 3.3, z: 5.25 }, { x: 3.95, z: 5.25 }, { x: 4.6, z: 5.25 }]
+export const DROPOFF: Point = { x: -0.55, z: -5.6 }
+export const BREAKER: Point = { x: -5.97, z: -5.5 }
+export const CAT: Point = { x: 0.35, z: 5.05 }
 
 export const STREET: Spot[] = [
   { x: 7.4, z: 8.4, face: 0 },
@@ -122,22 +142,50 @@ function clear(a: Point, b: Point): boolean {
   return true
 }
 
+function push(heap: [number, number][], item: [number, number]) {
+  let i = heap.push(item) - 1
+  while (i > 0) {
+    const up = (i - 1) >> 1
+    if (heap[up][0] <= heap[i][0]) break
+    ;[heap[up], heap[i]] = [heap[i], heap[up]]
+    i = up
+  }
+}
+
+function pop(heap: [number, number][]): number {
+  const top = heap[0][1]
+  const last = heap.pop()!
+  if (heap.length) {
+    heap[0] = last
+    for (let i = 0; ;) {
+      const l = i * 2 + 1
+      let m = i
+      if (l < heap.length && heap[l][0] < heap[m][0]) m = l
+      if (l + 1 < heap.length && heap[l + 1][0] < heap[m][0]) m = l + 1
+      if (m === i) break
+      ;[heap[m], heap[i]] = [heap[i], heap[m]]
+      i = m
+    }
+  }
+  return top
+}
+
 /** A* over a coarse grid, then straightened. Returns null when no route exists. */
 export function findPath(from: Point, to: Point): Point[] | null {
   const start = nearestFree(from)
   const goal = nearestFree(to)
   const g = new Float32Array(FREE.length).fill(Infinity)
   const came = new Int32Array(FREE.length).fill(-1)
-  const open = new Set([start])
+  const heap: [number, number][] = [[0, start]]
+  const closed = new Uint8Array(FREE.length)
   const goalC = centre(goal)
   const h = (i: number) => { const c = centre(i); return Math.hypot(c.x - goalC.x, c.z - goalC.z) / CELL }
   g[start] = 0
-  while (open.size) {
-    let cur = -1
-    let best = Infinity
-    for (const i of open) { const f = g[i] + h(i); if (f < best) { best = f; cur = i } }
+  while (heap.length) {
+    const cur = pop(heap)
     if (cur === goal) break
-    open.delete(cur)
+    if (closed[cur]) continue
+    closed[cur] = 1
     const cx = cur % COLS
     const cz = Math.floor(cur / COLS)
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
@@ -148,7 +196,7 @@ export function findPath(from: Point, to: Point): Point[] | null {
       const n = nz * COLS + nx
       if (!FREE[n] || (dx && dz && (!FREE[cz * COLS + nx] || !FREE[nz * COLS + cx]))) continue
       const cost = g[cur] + (dx && dz ? Math.SQRT2 : 1)
-      if (cost < g[n]) { g[n] = cost; came[n] = cur; open.add(n) }
+      if (cost < g[n]) { g[n] = cost; came[n] = cur; push(heap, [cost + h(n), n]) }
     }
   }
   if (g[goal] === Infinity) return null

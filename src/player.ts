@@ -15,6 +15,8 @@ export class Player {
   locked = false
   dragMode = false
   onUnlock = () => {}
+  /** Metres walked, for footsteps. */
+  walked = 0
 
   private yaw = 0
   private pitch = 0
@@ -76,6 +78,17 @@ export class Player {
     this.apply()
   }
 
+  /** Turns smoothly towards a point, used while someone is talking to you. */
+  face(p: THREE.Vector3, dt: number) {
+    const d = p.clone().sub(this.camera.position)
+    const k = Math.min(1, dt * 5)
+    const turn = Math.atan2(-d.x, -d.z) - this.yaw
+    this.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * k
+    this.pitch += (Math.atan2(d.y, Math.hypot(d.x, d.z)) - this.pitch) * k
+    this.velocity.set(0, 0)
+    this.apply()
+  }
+
   update(dt: number) {
     let x = 0
     let f = 0
@@ -91,6 +104,7 @@ export class Player {
     const nz = p.z + this.velocity.y * dt
     if (!blocked(p.x, nz, RADIUS)) p.z = nz
     const speed = this.velocity.length()
+    this.walked += speed * dt
     this.bob += speed * dt * 3.2
     p.y = EYE + (this.calm.matches ? 0 : Math.sin(this.bob) * 0.016 * Math.min(1, speed / SPEED))
   }

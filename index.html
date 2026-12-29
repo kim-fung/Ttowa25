@@ -11,67 +11,91 @@
   <body data-screen="loading">
     <canvas id="view" aria-label="3D view of the store 매장 3D 화면"></canvas>
 
+    <!-- Text with data-en and data-ko is filled in by ui.ts, which shows one or both languages. -->
     <div id="hud">
       <div id="bubbles"></div>
       <div id="status">
         <strong id="clock">22:00</strong>
         <dl>
-          <div><dt><span class="t"><span lang="en">Takings</span> <span lang="ko">매출</span></span></dt><dd id="money">₩0</dd></div>
-          <div><dt><span class="t"><span lang="en">Served</span> <span lang="ko">손님</span></span></dt><dd id="served">0</dd></div>
+          <div><dt data-en="Takings" data-ko="매출"></dt><dd id="money">₩0</dd></div>
+          <div><dt data-en="Served" data-ko="손님"></dt><dd id="served">0</dd></div>
         </dl>
       </div>
+      <section id="lesson" aria-live="polite" hidden></section>
       <ul id="alerts" aria-label="Needs doing 할 일"></ul>
       <section id="receipt" aria-label="Till 계산대" hidden></section>
       <div id="crosshair"></div>
       <div id="prompt" hidden><kbd>E</kbd><span id="prompt-text"></span><i></i></div>
       <div id="carrying" hidden></div>
       <div id="toasts" role="status"></div>
+      <section id="idcard" aria-label="ID check 신분증 확인" hidden></section>
+      <section id="talk" aria-live="polite" hidden></section>
+      <div id="intro" hidden></div>
     </div>
 
+    <div id="loading" class="screen"><h1 lang="ko">또와25</h1><p data-en="Opening the store" data-ko="가게 문을 여는 중"></p><progress id="progress" max="1" value="0" aria-label="Loading 불러오는 중"></progress></div>
+
     <main id="title" class="screen">
-      <h1><span lang="ko">또와25</span><span class="t"><span lang="en">Ttowa25: Night Shift</span> <span lang="ko">야간 근무</span></span></h1>
-      <p><span class="t"><span lang="en">It's raining, it's 10pm, and you have the store until six. Ring people up, keep the shelves full, and look after the ones who stay for ramyeon.</span> <span lang="ko">비 오는 밤 10시, 아침 6시까지 가게는 당신 몫이에요. 계산하고, 진열대를 채우고, 라면 먹고 가는 손님들을 챙겨 주세요.</span></span></p>
-      <button id="start" class="primary"><span class="t"><span lang="en">Start shift</span> <span lang="ko">근무 시작</span></span></button>
-      <fieldset class="language">
-        <legend><span class="t"><span lang="en">Language</span> <span lang="ko">언어</span></span></legend>
-        <label><input type="radio" name="language-title" value="both" />English + 한국어</label>
-        <label><input type="radio" name="language-title" value="en" />English</label>
-        <label><input type="radio" name="language-title" value="ko" />한국어</label>
-      </fieldset>
-      <dl class="keys">
-        <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd><span class="t"><span lang="en">Walk</span> <span lang="ko">걷기</span></span></dd></div>
-        <div><dt><kbd><span class="t"><span lang="en">Mouse</span> <span lang="ko">마우스</span></span></kbd></dt><dd><span class="t"><span lang="en">Look around</span> <span lang="ko">둘러보기</span></span></dd></div>
-        <div><dt><kbd>E</kbd> <span class="t"><span lang="en">or click</span> <span lang="ko">/ 클릭</span></span></dt><dd><span class="t"><span lang="en">Scan, stock, wipe, chat</span> <span lang="ko">스캔, 진열, 청소, 대화</span></span></dd></div>
-        <div><dt><kbd>Esc</kbd></dt><dd><span class="t"><span lang="en">Pause</span> <span lang="ko">일시정지</span></span></dd></div>
-      </dl>
+      <h1><span lang="ko">또와25</span><span data-en="Ttowa25: Night Shift" data-ko="야간 근무"></span></h1>
+      <p data-en="It's 10pm and you have the store until six. Ring people up, keep the shelves full, and look after the ones who stay for ramyeon." data-ko="밤 10시, 아침 6시까지 가게는 당신 몫이에요. 계산하고, 진열대를 채우고, 라면 먹고 가는 손님들을 챙겨 주세요."></p>
+      <button id="start" class="primary"></button>
+      <button id="restart" hidden></button>
       <p id="best"></p>
-      <p class="touch-note"><span class="t"><span lang="en">This version needs a keyboard and mouse.</span> <span lang="ko">이 버전은 키보드와 마우스가 필요해요.</span></span></p>
+      <dl class="keys">
+        <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd data-en="Walk" data-ko="걷기"></dd></div>
+        <div><dt><kbd data-en="Mouse" data-ko="마우스"></kbd></dt><dd data-en="Look around" data-ko="둘러보기"></dd></div>
+        <div><dt><kbd>E</kbd> <span data-en="or click" data-ko="/ 클릭"></span></dt><dd data-en="Do whatever you're looking at" data-ko="보고 있는 일 하기"></dd></div>
+        <div><dt><kbd>Esc</kbd></dt><dd data-en="Pause and settings" data-ko="일시정지와 설정"></dd></div>
+      </dl>
+      <fieldset class="choice" data-setting="lang">
+        <legend data-en="Language" data-ko="언어"></legend>
+        <label><input type="radio" name="lang-title" value="both" />English + 한국어</label>
+        <label><input type="radio" name="lang-title" value="en" />English</label>
+        <label><input type="radio" name="lang-title" value="ko" />한국어</label>
+      </fieldset>
+      <p class="touch-note" data-en="This version needs a keyboard and mouse." data-ko="이 버전은 키보드와 마우스가 필요해요."></p>
     </main>
 
     <div id="pause" class="screen panel" role="dialog" aria-modal="true" aria-labelledby="pause-title">
-      <h2 id="pause-title"><span class="t"><span lang="en">On a break</span> <span lang="ko">잠깐 휴식</span></span></h2>
-      <label><span class="t"><span lang="en">Mouse speed</span> <span lang="ko">마우스 속도</span></span> <input id="sensitivity" type="range" min="0.3" max="2.5" step="0.1" value="1" /></label>
-      <label><span class="t"><span lang="en">Volume</span> <span lang="ko">소리 크기</span></span> <input id="volume" type="range" min="0" max="1" step="0.05" value="0.7" /></label>
-      <fieldset class="language">
-        <legend><span class="t"><span lang="en">Language</span> <span lang="ko">언어</span></span></legend>
-        <label><input type="radio" name="language-pause" value="both" />English + 한국어</label>
-        <label><input type="radio" name="language-pause" value="en" />English</label>
-        <label><input type="radio" name="language-pause" value="ko" />한국어</label>
+      <h2 id="pause-title" data-en="On a break" data-ko="잠깐 휴식"></h2>
+      <label><span data-en="Mouse speed" data-ko="마우스 속도"></span><input id="sensitivity" type="range" min="0.3" max="2.5" step="0.1" /></label>
+      <label><span data-en="Volume" data-ko="전체 소리"></span><input id="volume" type="range" min="0" max="1" step="0.05" /></label>
+      <label><span data-en="Store music" data-ko="매장 음악"></span><input id="music" type="range" min="0" max="1" step="0.05" /></label>
+      <fieldset class="choice" data-setting="quality">
+        <legend data-en="Picture" data-ko="화질"></legend>
+        <label><input type="radio" name="quality" value="auto" /><span data-en="Automatic" data-ko="자동"></span></label>
+        <label><input type="radio" name="quality" value="high" /><span data-en="Sharpest" data-ko="선명하게"></span></label>
+        <label><input type="radio" name="quality" value="low" /><span data-en="Smoothest" data-ko="부드럽게"></span></label>
       </fieldset>
-      <button id="resume" class="primary"><span class="t"><span lang="en">Back to work</span> <span lang="ko">다시 일하기</span></span></button>
-      <button id="quit"><span class="t"><span lang="en">End shift early</span> <span lang="ko">조기 퇴근</span></span></button>
+      <fieldset class="choice" data-setting="lang">
+        <legend data-en="Language" data-ko="언어"></legend>
+        <label><input type="radio" name="lang-pause" value="both" />English + 한국어</label>
+        <label><input type="radio" name="lang-pause" value="en" />English</label>
+        <label><input type="radio" name="lang-pause" value="ko" />한국어</label>
+      </fieldset>
+      <button id="resume" class="primary" data-en="Back to work" data-ko="다시 일하기"></button>
+      <button id="quit" data-en="Leave early (this night won't be saved)" data-ko="조기 퇴근 (이번 밤은 저장되지 않아요)"></button>
     </div>
 
     <div id="summary" class="screen panel" role="dialog" aria-modal="true" aria-labelledby="summary-title">
       <h2 id="summary-title"></h2>
       <p id="summary-note"></p>
-      <dl id="summary-rows"></dl>
-      <button id="again" class="primary"><span class="t"><span lang="en">Work another shift</span> <span lang="ko">한 번 더 근무하기</span></span></button>
+      <div id="endings"></div>
+      <div class="columns">
+        <dl id="summary-rows"></dl>
+        <section id="shop" aria-labelledby="shop-title">
+          <h3 id="shop-title" data-en="Spend it on the store" data-ko="가게에 투자하기"></h3>
+          <p id="savings"></p>
+          <ul id="upgrades"></ul>
+        </section>
+      </div>
+      <button id="again" class="primary"></button>
     </div>
 
     <div id="failed" class="screen panel" role="alert">
-      <h2><span class="t"><span lang="en">The store couldn't open</span> <span lang="ko">가게 문을 열지 못했어요</span></span></h2>
-      <p><span class="t"><span lang="en">Your browser couldn't start 3D graphics. Turn on hardware acceleration in its settings, or try an up-to-date Chrome, Edge or Firefox.</span> <span lang="ko">브라우저에서 3D 그래픽을 시작하지 못했어요. 설정에서 하드웨어 가속을 켜거나 최신 Chrome, Edge, Firefox를 사용해 보세요.</span></span></p>
+      <h2 data-en="The store couldn't open" data-ko="가게 문을 열지 못했어요"></h2>
+      <p id="failed-note"></p>
+      <button id="reload" class="primary" data-en="Try again" data-ko="다시 시도"></button>
     </div>
 
     <script type="module" src="/src/main.ts"></script>

@@ -1,597 +1,593 @@
 import * as THREE from 'three'
-import { PRODUCTS, RULES, WON, product, type ProductId } from './data'
+import { Builder, boxReflections } from './build'
+import { FRESH, PRODUCTS, WON, product, type Fixture, type Product, type ProductId } from './data'
 import type { Action, Customer, Shift } from './game'
-import { BACKBAR, COOLER, COUNTER, DOOR, GONDOLA, RACK, SEATS, SECTION_WIDTH, SHELVES, STATION, TABLE, WALLS, WINDOW_BAR, type Rect } from './layout'
-import { PALETTE, canvasTexture, makePerson, productModel, text, type Person } from './models'
+import { BREAKER, BURNERS, CAT, CRATES, DOOR, DROPOFF, FREEZER, PUDDLES, SEATS, SHELVES } from './layout'
+import { makeMaterials, surfacesReady, type Materials } from './materials'
+import { PALETTE, canvasTexture, lottery, text } from './paint'
+import { Cast, type Motion, type Person } from './people'
+import { Stock } from './stock'
+import { buildStore, cartonFace, crateSpot } from './store'
+import { buildStreet, type Street } from './street'
 
-const CEILING = 2.9
-const TIERS = { cooler: [1.3, 0.85, 0.4], gondola: [1.12, 0.66, 0.2] }
-const PER_TIER = 4
+const COOKED = ['ramyeon', 'cup']
+const TAG_ROWS = 8
 
-const lambert = (color: string) => new THREE.MeshLambertMaterial({ color })
-const glow = (color: string) => new THREE.MeshBasicMaterial({ color })
+interface Guest { person: Person; meal: THREE.Group; fed: string }
+
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 
 export class World {
   scene = new THREE.Scene()
-  /** Meshes the crosshair can hit. Each carries its Action in userData. */
-  targets: THREE.Object3D[] = []
 
-  private models = Object.fromEntries(PRODUCTS.map((p) => [p.id, productModel(p)])) as Record<ProductId, ReturnType<typeof productModel>>
-  private shelfStock = {} as Record<ProductId, THREE.InstancedMesh>
-  private tags = {} as Record<ProductId, { mesh: THREE.Mesh; promo: boolean | null }>
-  private people = new Map<number, { person: Person; bowl: THREE.Object3D }>()
-  private counterGroup = new THREE.Group()
+  private m: Materials
+  private renderer: THREE.WebGLRenderer
+  private street: Street
+  private stock: Stock
+  private cast: Cast
+  private targets: THREE.Object3D[] = []
+  private guests = new Map<number, Guest>()
+  private counter = new THREE.Group()
   private counterKey = ''
-  private doors: THREE.Mesh[] = []
+  private tags = document.createElement('canvas')
+  private tagTexture = new THREE.CanvasTexture(this.tags)
+  private tagKey = ''
+  private expired = {} as Record<ProductId, THREE.Object3D>
+  private doors: THREE.Object3D[] = []
   private spills: THREE.Object3D[] = []
-  private pots: THREE.Object3D[] = []
+  private pots: THREE.Group[] = []
+  private steam: THREE.Sprite[][] = []
   private mess: THREE.Object3D[] = []
+  private puddles: THREE.Object3D[] = []
+  private crates: THREE.Object3D[] = []
+  private stored: THREE.Object3D[] = []
   private waterLevel!: THREE.Mesh
-  private rain!: THREE.LineSegments
-  private till!: { ctx: CanvasRenderingContext2D; texture: THREE.CanvasTexture; shown: string }
+  private breaker = { lever: new THREE.Group(), lamp: new THREE.MeshBasicMaterial() }
+  private cat = new THREE.Group()
+  private catTail!: THREE.Object3D
+  private till!: { g: CanvasRenderingContext2D; texture: THREE.CanvasTexture; shown: string }
   private hand = new THREE.Group()
-  private handPid: ProductId | null = null
+  private handKey = ''
+  private handMaterials: THREE.MeshStandardMaterial[] = []
+  private bowl!: THREE.Group
+  private level = 1
+  private lamps: { light: THREE.PointLight; power: number; inside: boolean }[] = []
+  private traffic = { x: 60, wait: 14 }
 
-  constructor(camera: THREE.Camera) {
-    this.scene.background = new THREE.Color('#0d1424')
-    this.scene.fog = new THREE.Fog('#0d1424', 14, 42)
+  constructor(renderer: THREE.WebGLRenderer, camera: THREE.Camera, calm: boolean) {
+    this.renderer = renderer
+    this.m = makeMaterials(renderer)
+    this.cast = new Cast(this.m.env.inside)
     this.lights()
-    this.shell()
-    this.street()
-    this.shelves()
-    this.checkout()
-    this.ramyeonCorner()
-    this.seating()
-    this.storeroom()
-    this.scene.add(this.counterGroup)
-    this.hand.position.set(0.34, -0.5, -0.85)
-    this.hand.rotation.set(0.12, -0.25, 0)
+    buildStore(this.scene, this.m)
+    this.street = buildStreet(this.scene, this.m, calm)
+    this.stock = new Stock(this.scene, this.m.env.inside)
+    this.shelfTags()
+    this.frontDoors()
+    this.cooking()
+    this.tables()
+    this.jobs()
+    this.buildCat()
+    this.scene.add(this.counter)
+    this.hand.position.set(0.02, -0.5, -0.8)
+    this.hand.rotation.set(0.3, 0, 0)
     camera.add(this.hand)
     this.scene.add(camera)
   }
 
-  private box(w: number, h: number, d: number, m: THREE.Material | THREE.Material[], x: number, y: number, z: number, parent: THREE.Object3D = this.scene) {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m)
-    mesh.position.set(x, y, z)
-    parent.add(mesh)
-    return mesh
+  /** Loads the people, then photographs the finished store so shiny surfaces reflect the real room. */
+  async load(onProgress: (done: number, total: number) => void) {
+    await Promise.all([this.cast.load(onProgress), surfacesReady])
+    this.capture()
   }
 
-  private block(r: Rect, y0: number, y1: number, m: THREE.Material) {
-    return this.box(r.x1 - r.x0, y1 - y0, r.z1 - r.z0, m, (r.x0 + r.x1) / 2, (y0 + y1) / 2, (r.z0 + r.z1) / 2)
+  private capture() {
+    const pmrem = new THREE.PMREMGenerator(this.renderer)
+    const { inside, outside, glassIn, glassOut, storeCentre, roadCentre } = this.m
+    const showing = [glassIn, glassOut]
+    for (const g of showing) g.visible = false
+    this.stock.show(Object.fromEntries(PRODUCTS.map((p) => [p.id, 12])) as Record<ProductId, number>)
+    const store = pmrem.fromScene(this.scene, 0, 0.05, 90, { size: 512, position: storeCentre }).texture
+    const road = pmrem.fromScene(this.scene, 0, 0.05, 90, { size: 512, position: roadCentre }).texture
+    for (const g of showing) g.visible = true
+    pmrem.dispose()
+    // Only mirror-like surfaces use the photographs. Everything else keeps the even studio light.
+    inside.floor.envMap = glassIn.envMap = store
+    outside.asphalt.envMap = outside.pavement.envMap = glassOut.envMap = road
+    for (const p of this.puddles) ((p as THREE.Mesh).material as THREE.MeshStandardMaterial).envMap = store
   }
 
-  private plane(w: number, h: number, m: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D = this.scene) {
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m)
-    mesh.position.set(x, y, z)
-    parent.add(mesh)
-    return mesh
-  }
-
-  private cylinder(r0: number, r1: number, h: number, m: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D = this.scene) {
-    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, h, 20), m)
-    mesh.position.set(x, y, z)
-    parent.add(mesh)
-    return mesh
+  private lights() {
+    const lamp = (color: string, power: number, range: number, x: number, y: number, z: number, inside: boolean) => {
+      const light = new THREE.PointLight(color, power, range, 1.6)
+      light.position.set(x, y, z)
+      this.scene.add(light)
+      this.lamps.push({ light, power, inside })
+    }
+    lamp('#fff6ea', 11, 9, -2.8, 2.4, 6.1, true)
+    lamp('#fff6ea', 11, 9, 3, 2.4, 6.1, true)
+    lamp('#ffe0bb', 17, 14, 5.85, 5, 9.3, false)
+    this.scene.add(new THREE.HemisphereLight('#8fa6d8', '#3c3f49', 0.75))
   }
 
   private target(action: Action, w: number, h: number, d: number, x: number, y: number, z: number) {
-    const mesh = this.box(w, h, d, glow('#fff'), x, y, z)
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d))
+    mesh.position.set(x, y, z)
     mesh.visible = false
     mesh.userData.action = action
+    mesh.updateMatrixWorld()
+    this.scene.add(mesh)
     this.targets.push(mesh)
     return mesh
   }
 
-  private lights() {
-    this.scene.add(new THREE.HemisphereLight('#eef1ff', '#c4b5a2', 1.5))
-    const lamp = (color: string, power: number, range: number, x: number, y: number, z: number) => {
-      const l = new THREE.PointLight(color, power, range, 1.1)
-      l.position.set(x, y, z)
-      this.scene.add(l)
-    }
-    lamp('#fff8ec', 3.2, 10, -3.4, 2.3, 1.4)
-    lamp('#fff8ec', 3.2, 10, 1.2, 2.3, 1.6)
-    lamp('#fff8ec', 2.6, 9, -0.6, 2.3, -2.2)
-    lamp('#fff8ec', 2.4, 8, 4.7, 2.3, 1.2)
-    lamp('#ffd9a8', 2.6, 6, -3, 2.2, -5.9)
-    lamp('#ffb978', 9, 13, 5.5, 4.3, 8.6)
+  /** A small movable object made with the same merging as the room. */
+  private prop(parent: THREE.Object3D, x: number, y: number, z: number, build: (b: Builder) => void): THREE.Group {
+    const g = new THREE.Group()
+    const b = new Builder()
+    build(b)
+    b.flush(g)
+    g.position.set(x, y, z)
+    parent.add(g)
+    return g
   }
 
-  private shell() {
-    const tiles = canvasTexture(256, 256, (g) => {
-      g.fillStyle = '#e4e2dc'
-      g.fillRect(0, 0, 256, 256)
-      g.fillStyle = '#dbd8d0'
-      g.fillRect(0, 0, 128, 128)
-      g.fillRect(128, 128, 128, 128)
-      g.strokeStyle = '#c6c2b8'
-      g.lineWidth = 2
-      for (const i of [0, 128]) { g.strokeRect(i, 0, 128, 256); g.strokeRect(0, i, 256, 128) }
+  private shelfTags() {
+    this.tags.width = 1280
+    this.tags.height = 128 * TAG_ROWS
+    this.tagTexture.colorSpace = THREE.SRGBColorSpace
+    this.tagTexture.anisotropy = 8
+    const material = new THREE.MeshStandardMaterial({ map: this.tagTexture, roughness: 0.42, envMap: this.m.env.inside })
+    this.m.inside.print.userData.tags = material
+    const place: Record<Fixture, [y: number, dz: number, max: number]> = { cooler: [2.13, -0.044, 1.15], fridge: [2.14, -0.014, 0.6], gondolaA: [1.63, -0.03, 1.02], gondolaB: [1.63, -0.03, 1.02] }
+    const b = new Builder()
+    PRODUCTS.forEach((p: Product, i) => {
+      const s = SHELVES[p.id as ProductId]
+      const [y, dz, max] = place[p.fixture]
+      const w = Math.min(s.width * 0.94, max)
+      const geo = new THREE.PlaneGeometry(w, w * 0.2)
+      const uv = geo.attributes.uv
+      const [col, row] = [i % 2, Math.floor(i / 2)]
+      for (let k = 0; k < uv.count; k++) uv.setXY(k, (col + uv.getX(k)) / 2, 1 - (row + 1 - uv.getY(k)) / TAG_ROWS)
+      b.add(material, '#fff', geo, s.x, y, s.front + dz + 0.004)
+      this.target({ t: 'shelf', pid: p.id as ProductId }, s.width * 0.98, 1.95, 0.6, s.x, 1.05, s.front - 0.28)
     })
-    tiles.wrapS = tiles.wrapT = THREE.RepeatWrapping
-    tiles.repeat.set(10, 7.5)
-    const floor = this.plane(12, 9.1, new THREE.MeshLambertMaterial({ map: tiles }), 0, 0.004, 0)
-    floor.rotation.x = -Math.PI / 2
-    const back = this.plane(6, 3.5, lambert('#8d8a84'), -3, 0.004, -6.25)
-    back.rotation.x = -Math.PI / 2
-
-    const wall = lambert(PALETTE.white)
-    for (const w of WALLS) if (w.z0 !== 4.5) this.block(w, 0, CEILING, wall)
-    this.box(6.2, CEILING, 0.2, wall, -3, CEILING / 2, -8.1)
-    this.box(1.2, CEILING - 2.15, 0.2, wall, -4.8, 2.15 + (CEILING - 2.15) / 2, -4.6)
-    const stripe = lambert(PALETTE.persimmon)
-    this.box(10.2, 0.22, 0.02, stripe, 0.9, 2.62, -4.49)
-    this.box(0.02, 0.22, 9, stripe, 5.99, 2.62, 0)
-    this.box(0.02, 0.22, 9, stripe, -5.99, 2.62, 0)
-
-    this.box(12.4, 0.12, 12.8, glow('#cfcdc6'), 0, CEILING + 0.06, -1.75)
-    const panel = glow('#fffdf4')
-    for (const x of [-4.2, -1.4, 1.4, 4.6]) for (const z of [-2.6, 0.2, 3]) this.box(1.5, 0.03, 0.28, panel, x, CEILING - 0.015, z)
-    this.box(1.2, 0.03, 0.2, panel, -3, CEILING - 0.015, -6.3)
-
-    const frame = lambert('#3c4148')
-    const glass = new THREE.MeshBasicMaterial({ color: '#bcd6e6', transparent: true, opacity: 0.09, depthWrite: false })
-    for (const [x0, x1] of [[-6, DOOR.x0], [DOOR.x1, 6]]) {
-      const w = x1 - x0
-      const x = (x0 + x1) / 2
-      this.box(w, 0.35, 0.1, frame, x, 0.175, 4.55)
-      this.box(w, 0.12, 0.1, frame, x, 2.5, 4.55)
-      this.plane(w, 2.1, glass, x, 1.4, 4.55).material.side = THREE.DoubleSide
-      const n = Math.round(w / 1.8)
-      for (let i = 0; i <= n; i++) this.box(0.07, 2.5, 0.12, frame, x0 + (w * i) / n, 1.25, 4.55)
+    b.flush(this.scene)
+    const map = canvasTexture(320, 96, (g, w, h) => {
+      g.fillStyle = '#c0281c'
+      g.fillRect(0, 0, w, h)
+      text(g, '기한 지남', w / 2, h * 0.36, h * 0.44, '#fff')
+      text(g, 'Past its date', w / 2, h * 0.77, h * 0.27, '#fff')
+    })
+    for (const pid of FRESH) {
+      const tag = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.09), new THREE.MeshBasicMaterial({ map }))
+      tag.position.set(SHELVES[pid].x, 1.19, SHELVES[pid].front + 0.03)
+      this.scene.add(tag)
+      this.expired[pid] = tag
     }
-    this.box(DOOR.x1 - DOOR.x0, 0.12, 0.1, frame, 1.9, 2.5, 4.55)
-    this.box(12.4, CEILING - 2.5, 0.14, wall, 0, (CEILING + 2.5) / 2, 4.55)
+  }
+
+  private drawTags(s: Shift) {
+    const key = s.promos.join()
+    if (key === this.tagKey) return
+    this.tagKey = key
+    const g = this.tags.getContext('2d')!
+    PRODUCTS.forEach((p, i) => {
+      const promo = s.isPromo(p.id)
+      g.save()
+      g.translate((i % 2) * 640, Math.floor(i / 2) * 128)
+      g.fillStyle = promo ? PALETTE.persimmon : '#fffaf0'
+      g.fillRect(0, 0, 640, 128)
+      g.fillStyle = promo ? '#ffd75a' : PALETTE.persimmon
+      g.fillRect(0, 118, 640, 10)
+      const ink = promo ? '#fff6e6' : '#22304f'
+      text(g, p.ko, 22, 42, 58, ink, { align: 'left', max: 360 })
+      text(g, p.name, 22, 92, 32, ink, { align: 'left', max: 360 })
+      text(g, WON(p.price), 618, promo ? 92 : 60, promo ? 36 : 56, ink, { align: 'right', max: 220 })
+      if (promo) text(g, '1+1', 618, 42, 68, '#ffe45c', { align: 'right' })
+      g.restore()
+    })
+    this.tagTexture.needsUpdate = true
+  }
+
+  private frontDoors() {
+    const { matte, steel, print } = this.m.inside
     for (const side of [-1, 1]) {
-      const door = this.box(0.8, 2.4, 0.04, new THREE.MeshBasicMaterial({ color: '#d2e6f0', transparent: true, opacity: 0.16, depthWrite: false }), 1.9 + side * 0.4, 1.22, 4.55)
-      this.box(0.04, 0.5, 0.08, lambert(PALETTE.persimmon), -side * 0.3, -0.1, 0, door)
+      const door = this.prop(this.scene, 1.9 + side * 0.4, 0, side < 0 ? 4.56 : 4.54, (b) => {
+        for (const x of [-0.385, 0.385]) b.box(matte, '#3a3f46', 0.04, 2.38, 0.035, x, 1.21, 0)
+        for (const y of [0.05, 2.38]) b.box(matte, '#3a3f46', 0.8, 0.08, 0.035, 0, y, 0)
+        b.box(steel, '#c9ced3', 0.022, 0.7, 0.022, -side * 0.31, 1.12, 0.04)
+        b.box(steel, '#c9ced3', 0.022, 0.7, 0.022, -side * 0.31, 1.12, -0.04)
+        for (const z of [0.004, -0.004]) b.add(print, '#fff', this.m.inside.signs.sign(0.7, 0.09, 200, (g, w, h) => { g.fillStyle = PALETTE.persimmon; g.fillRect(0, 0, w, h); text(g, '또와25 · TTOWA25', w / 2, h * 0.54, h * 0.68, '#fff', { max: w * 0.9 }) }), 0, 1.35, z, { ry: z < 0 ? Math.PI : 0 })
+      })
       this.doors.push(door)
     }
-    const mat = this.plane(1.7, 0.9, lambert('#4a4d50'), 1.9, 0.012, 3.95)
-    mat.rotation.x = -Math.PI / 2
   }
 
-  private street() {
-    const ground = (w: number, d: number, color: string, z: number, y: number) => {
-      const m = this.plane(w, d, lambert(color), 0, y, z)
-      m.rotation.x = -Math.PI / 2
-    }
-    ground(60, 5.5, '#6d7178', 7.3, 0)
-    ground(60, 9, '#2b3038', 14.4, -0.1)
-    ground(60, 26, '#4b5058', 31, 0)
-    this.box(60, 0.12, 0.2, lambert('#8b9097'), 0, -0.05, 10)
-    for (let x = -24; x <= 24; x += 4) {
-      const line = this.plane(1.8, 0.12, glow('#8f8b78'), x, -0.09, 14.4)
-      line.rotation.x = -Math.PI / 2
-    }
-
-    const sign = canvasTexture(2048, 176, (g) => {
-      g.fillStyle = PALETTE.persimmon
-      g.fillRect(0, 0, 2048, 176)
-      g.fillStyle = PALETTE.navy
-      g.fillRect(0, 150, 2048, 26)
-      for (const [x, name] of [[400, '또와25'], [1600, 'TTOWA25']] as const) {
-        g.fillStyle = '#ffd98a'
-        g.beginPath()
-        g.arc(x - 170, 76, 40, 0, Math.PI * 2)
-        g.fill()
-        g.fillStyle = PALETTE.persimmon
-        g.beginPath()
-        g.arc(x - 152, 66, 34, 0, Math.PI * 2)
-        g.fill()
-        text(g, name, x + (name === 'TTOWA25' ? 95 : 30), 80, name === 'TTOWA25' ? 108 : 128, PALETTE.cream)
-      }
-      text(g, '밤새 열려 있어요', 950, 50, 56, PALETTE.cream)
-      text(g, 'Open all night', 950, 110, 48, PALETTE.cream)
+  private cooking() {
+    const { steel } = this.m.inside
+    const soup = canvasTexture(256, 256, (g) => {
+      const rnd = lottery(40)
+      const c = g.createRadialGradient(110, 110, 10, 128, 128, 128)
+      c.addColorStop(0, '#ef8b38'); c.addColorStop(1, '#a92c12')
+      g.fillStyle = c
+      g.fillRect(0, 0, 256, 256)
+      for (let i = 0; i < 120; i++) { g.strokeStyle = ['#ffdf94', '#f4c768', '#ffeab8'][i % 3]; g.lineWidth = 4.5; const r = 14 + rnd() * 46; g.beginPath(); g.ellipse(rnd() * 256, rnd() * 256, r, r * 0.6, rnd() * 3, rnd() * 3, 2.5 + rnd() * 3); g.stroke() }
+      g.fillStyle = '#fffdf4'; g.beginPath(); g.ellipse(160, 110, 42, 34, 0.3, 0, 7); g.fill()
+      g.fillStyle = '#f7a41e'; g.beginPath(); g.arc(164, 108, 17, 0, 7); g.fill()
+      for (let i = 0; i < 26; i++) { g.strokeStyle = '#4f9a3c'; g.lineWidth = 4; g.beginPath(); g.arc(50 + rnd() * 90, 100 + rnd() * 100, 6, 0, 7); g.stroke() }
     })
-    this.box(12.6, 1.05, 0.3, lambert(PALETTE.persimmon), 0, 3.42, 4.72)
-    this.plane(12.6, 1.05, new THREE.MeshBasicMaterial({ map: sign }), 0, 3.42, 4.88)
-    this.box(12.6, 0.08, 1.1, lambert('#30353d'), 0, 2.86, 5.1)
-
-    const poster = (title: string, sub: string, en: string, color: string, x: number) => {
-      const map = canvasTexture(256, 340, (g) => {
-        g.fillStyle = color
-        g.fillRect(0, 0, 256, 340)
-        text(g, title, 128, 112, 88, PALETTE.cream, 230)
-        text(g, sub, 128, 222, 40, PALETTE.cream, 230)
-        text(g, en, 128, 276, 34, PALETTE.cream, 230)
-      })
-      this.plane(0.75, 1, new THREE.MeshBasicMaterial({ map }), x, 1.25, 4.62)
+    const broth = new THREE.MeshStandardMaterial({ map: soup, roughness: 0.2, envMap: this.m.env.inside })
+    const makeBowl = (parent: THREE.Object3D, x: number, y: number, z: number) => {
+      const g = this.prop(parent, x, y, z, (b) => b.lathe(steel, '#f0ede4', [[0, 0], [0.08, 0], [0.115, 0.066], [0.121, 0.068], [0.119, 0.072], [0.111, 0.069], [0.1, 0.05], [0, 0.05]], 0, 0, 0, 28))
+      const top = new THREE.Mesh(new THREE.CircleGeometry(0.106, 24).rotateX(-Math.PI / 2), broth)
+      top.position.y = 0.056
+      g.add(top)
+      return g
     }
-    poster('1+1', '오늘의 행사', "Today's deals", '#2f7d4a', 4.4)
-    poster('라면', '끓여 드세요', 'Cook ramyeon here', '#b3261e', 5.3)
+    this.bowl = makeBowl(new THREE.Group(), 0, 0, 0)
 
-    let seed = 7
-    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
-    for (let x = -26; x < 26;) {
-      const w = 3.5 + rnd() * 3
-      const h = 6 + rnd() * 9
-      const map = canvasTexture(128, 256, (g) => {
-        g.fillStyle = ['#1d2536', '#232a38', '#1a2130'][Math.floor(rnd() * 3)]
-        g.fillRect(0, 0, 128, 256)
-        for (let wy = 14; wy < 230; wy += 24) for (let wx = 10; wx < 112; wx += 27) {
-          g.fillStyle = rnd() < 0.24 ? ['#ffd591', '#f7e6bd', '#a9c8dc'][Math.floor(rnd() * 3)] : '#121927'
-          g.fillRect(wx, wy, 16, 13)
-        }
-      })
-      const m = new THREE.MeshBasicMaterial({ map })
-      this.box(w, h, 5, m, x + w / 2, h / 2, 22.5)
-      x += w + 0.25
-    }
-    for (const [s, en, x, y, color] of [['노래방', 'Karaoke', -8, 4.4, '#ff8f6b'], ['치킨', 'Fried chicken', 3.5, 3.6, '#ffd15c'], ['24시 약국', '24h pharmacy', 11, 4.2, '#7fd6a4']] as const) {
-      const map = canvasTexture(256, 96, (g) => {
-        g.fillStyle = '#10151f'
-        g.fillRect(0, 0, 256, 96)
-        text(g, s, 128, 36, 48, color, 236)
-        text(g, en, 128, 76, 28, color, 236)
-      })
-      const m = this.plane(2.6, 1, new THREE.MeshBasicMaterial({ map }), x, y, 19.9)
-      m.rotation.y = Math.PI
-    }
-
-    const metal = lambert('#3c4148')
-    this.cylinder(0.05, 0.07, 4.6, metal, 5.9, 2.3, 9.3)
-    this.box(0.9, 0.07, 0.16, metal, 5.55, 4.6, 9.2)
-    this.box(0.5, 0.04, 0.12, glow('#ffe0b0'), 5.4, 4.55, 9.2)
-
-    const drops = new Float32Array(420 * 6)
-    for (let i = 0; i < drops.length; i += 6) {
-      const x = (Math.random() - 0.5) * 30
-      const y = Math.random() * 7
-      const z = 5.8 + Math.random() * 14
-      drops.set([x, y, z, x + 0.02, y + 0.28, z], i)
-    }
-    const geo = new THREE.BufferGeometry()
-    geo.setAttribute('position', new THREE.BufferAttribute(drops, 3))
-    this.rain = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: '#9db4cc', transparent: true, opacity: 0.4 }))
-    this.rain.frustumCulled = false
-    this.scene.add(this.rain)
-  }
-
-  private shelves() {
-    const steel = lambert('#dfe2e4')
-    const dark = lambert('#4a5058')
-    this.block({ ...COOLER, z1: COOLER.z0 + 0.08 }, 0, 2.15, lambert('#eef4f6'))
-    this.block(COOLER, 0, 0.3, dark)
-    this.block({ ...COOLER, z1: COOLER.z1 - 0.1 }, 2.05, 2.15, steel)
-    this.box(6.2, 0.03, 0.06, glow('#eaf7ff'), 0, 2.03, COOLER.z1 - 0.2)
-    for (const x of [COOLER.x0, COOLER.x1]) this.box(0.06, 2.15, 0.7, steel, x, 1.075, -4.15)
-    this.block(GONDOLA, 0, 0.16, dark)
-    this.block({ ...GONDOLA, z0: -1.3, z1: -1.24 }, 0, 1.55, steel)
-    for (const x of [GONDOLA.x0, GONDOLA.x1]) this.box(0.05, 1.55, 0.6, steel, x, 0.775, -1)
-    for (const [r, tiers] of [[COOLER, TIERS.cooler], [GONDOLA, TIERS.gondola]] as const) {
-      for (const y of tiers) {
-        this.block({ x0: r.x0, x1: r.x1, z0: r.z0 + 0.06, z1: r.z1 }, y - 0.04, y, steel)
-        this.box(r.x1 - r.x0, 0.05, 0.015, lambert(PALETTE.cream), (r.x0 + r.x1) / 2, y - 0.02, r.z1 + 0.008)
-      }
-    }
-
-    const m4 = new THREE.Matrix4()
-    for (const p of PRODUCTS) {
-      const s = SHELVES[p.id]
-      const w = SECTION_WIDTH[s.fixture]
-      const model = this.models[p.id]
-      const mesh = new THREE.InstancedMesh(model.geometry, model.material, RULES.shelfCapacity)
-      for (let i = 0; i < RULES.shelfCapacity; i++) {
-        const y = TIERS[s.fixture][Math.floor(i / PER_TIER)]
-        const x = s.x + ((i % PER_TIER) - 1.5) * (w * 0.235)
-        mesh.setMatrixAt(i, m4.makeTranslation(x, y + 0.002, s.front - 0.2))
-      }
-      mesh.computeBoundingSphere()
-      this.scene.add(mesh)
-      this.shelfStock[p.id] = mesh
-      const y = s.fixture === 'cooler' ? 1.86 : 1.66
-      const tag = this.plane(w * 0.94, w * 0.94 * 0.2, new THREE.MeshBasicMaterial(), s.x, y, s.front + 0.01)
-      this.tags[p.id] = { mesh: tag, promo: null }
-      this.target({ t: 'shelf', pid: p.id }, w * 0.98, 1.75, 0.6, s.x, 1, s.front - 0.28)
-    }
-  }
-
-  private drawTag(p: ProductId, promo: boolean) {
-    const tag = this.tags[p]
-    if (tag.promo === promo) return
-    tag.promo = promo
-    const info = product(p)
-    const material = tag.mesh.material as THREE.MeshBasicMaterial
-    material.map?.dispose()
-    material.map = canvasTexture(640, 128, (g) => {
-      g.fillStyle = promo ? PALETTE.persimmon : PALETTE.cream
-      g.fillRect(0, 0, 640, 128)
-      const ink = promo ? PALETTE.cream : PALETTE.navy
-      text(g, info.ko, 24, 44, 56, ink, 380, 'left')
-      text(g, info.name, 24, 98, 32, ink, 380, 'left')
-      text(g, WON(info.price), 616, promo ? 100 : 66, promo ? 36 : 54, ink, 200, 'right')
-      if (promo) text(g, '1+1', 616, 44, 68, '#ffe08a', 200, 'right')
+    const puff = canvasTexture(64, 64, (g) => {
+      const r = g.createRadialGradient(32, 32, 0, 32, 32, 32)
+      r.addColorStop(0, 'rgba(255,255,255,.7)'); r.addColorStop(1, 'rgba(255,255,255,0)')
+      g.fillStyle = r; g.fillRect(0, 0, 64, 64)
     })
-    material.needsUpdate = true
-  }
-
-  private checkout() {
-    this.block({ ...COUNTER, z1: 4.4 }, 0, 0.92, lambert('#efe9dc'))
-    this.block({ x0: 3.14, x1: 4.06, z0: -0.46, z1: 4.4 }, 0.92, 0.97, lambert('#a87b52'))
-    this.block({ x0: 3.17, x1: 3.2, z0: -0.4, z1: 4.4 }, 0.3, 0.5, lambert(PALETTE.persimmon))
-    this.block(BACKBAR, 0, 0.9, lambert('#d8d2c4'))
-    this.block({ x0: 5.55, x1: 6, z0: -0.05, z1: 4.05 }, 0.9, 0.95, lambert('#a87b52'))
-    const dark = lambert('#2c3036')
+    BURNERS.forEach(({ z }, i) => {
+      const pot = makeBowl(this.scene, -5.62, 1.022, z)
+      this.pots.push(pot)
+      this.steam.push(Array.from({ length: 5 }, () => {
+        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puff, transparent: true, depthWrite: false, opacity: 0.2 }))
+        pot.add(s)
+        return s
+      }))
+      this.spills.push(this.splash(-5.52, 1.024, z, 0.2, 60 + i, new THREE.MeshStandardMaterial({ color: '#b8421a', roughness: 0.12, envMap: this.m.env.inside })))
+      this.target({ t: 'burner', i }, 0.8, 0.5, 0.8, -5.6, 1.15, z)
+    })
+    this.waterLevel = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.44, 0.07), new THREE.MeshBasicMaterial({ color: '#63bdea' }))
+    this.waterLevel.position.set(-5.56, 1.26, 0.1)
+    this.scene.add(this.waterLevel)
+    this.target({ t: 'water' }, 0.55, 0.95, 0.62, -5.68, 1.3, 0.1)
 
     const canvas = document.createElement('canvas')
-    canvas.width = 256
-    canvas.height = 160
+    canvas.width = 384
+    canvas.height = 256
     const texture = new THREE.CanvasTexture(canvas)
     texture.colorSpace = THREE.SRGBColorSpace
-    this.till = { ctx: canvas.getContext('2d')!, texture, shown: '?' }
-    this.box(0.24, 0.1, 0.3, dark, 3.72, 1.02, 2.75)
-    const monitor = this.box(0.04, 0.3, 0.46, dark, 3.72, 1.26, 2.75)
-    const screen = this.plane(0.42, 0.26, new THREE.MeshBasicMaterial({ map: texture }), 0.022, 0, 0, monitor)
-    screen.rotation.y = Math.PI / 2
-    const scanner = this.box(0.1, 0.16, 0.08, dark, 3.75, 1.05, 2.3)
-    this.box(0.012, 0.03, 0.06, glow('#ff4b36'), 0.05, 0.05, 0, scanner)
-
-    this.box(0.14, 0.05, 0.2, dark, 3.6, 1.0, 0.55).rotation.z = -0.25
-    this.box(0.1, 0.012, 0.14, glow('#8fd0b2'), 3.59, 1.032, 0.55).rotation.z = -0.25
-    this.target({ t: 'card' }, 0.34, 0.34, 0.4, 3.6, 1.08, 0.55)
-
-    const mug = this.cylinder(0.045, 0.04, 0.1, lambert('#2f7d4a'), 5.75, 1, 3.4)
-    mug.rotation.y = 1
-    this.box(0.4, 0.4, 0.55, lambert('#50565e'), 5.78, 1.15, 1.2)
-    this.box(0.012, 0.28, 0.36, glow('#26323a'), 5.575, 1.16, 1.26)
-    const board = canvasTexture(512, 256, (g) => {
-      g.fillStyle = PALETTE.navy
-      g.fillRect(0, 0, 512, 256)
-      text(g, '또와25', 256, 96, 120, PALETTE.persimmon)
-      text(g, '또 오세요 · Come again', 256, 196, 48, PALETTE.cream, 480)
-    })
-    const plate = this.plane(2.2, 1.1, new THREE.MeshBasicMaterial({ map: board }), 5.97, 1.9, 2)
-    plate.rotation.y = -Math.PI / 2
+    this.till = { g: canvas.getContext('2d')!, texture, shown: '?' }
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.44, 0.285), new THREE.MeshBasicMaterial({ map: texture, toneMapped: false }))
+    screen.position.set(3.737, 1.284, 2.75)
+    screen.rotation.set(-0.12, Math.PI / 2, 0, 'YXZ')
+    this.scene.add(screen)
+    this.target({ t: 'card' }, 0.34, 0.36, 0.4, 3.56, 1.08, 0.55)
   }
 
-  private ramyeonCorner() {
-    this.block(STATION, 0, 0.88, lambert('#efe9dc'))
-    this.block({ x0: -6, x1: -5.25, z0: -1.45, z1: 1.65 }, 0.88, 0.93, lambert('#c9ced3'))
-    const dark = lambert('#2c3036')
-    const sign = canvasTexture(768, 160, (g) => {
-      g.fillStyle = '#b3261e'
-      g.fillRect(0, 0, 768, 160)
-      text(g, '라면 코너', 384, 58, 84, '#ffe08a')
-      text(g, 'Ramyeon corner', 384, 126, 44, '#ffe08a')
-    })
-    const s = this.plane(2.4, 0.5, new THREE.MeshBasicMaterial({ map: sign }), -5.97, 2.15, 0.1)
-    s.rotation.y = Math.PI / 2
-    ;[-0.8, 1].forEach((z, i) => {
-      this.box(0.46, 0.07, 0.5, dark, -5.62, 0.965, z)
-      this.cylinder(0.17, 0.17, 0.012, glow('#5a2a20'), -5.62, 1.006, z)
-      const pot = new THREE.Group()
-      this.cylinder(0.17, 0.13, 0.1, lambert('#f7f0df'), 0, 0.05, 0, pot)
-      this.cylinder(0.15, 0.15, 0.01, lambert('#d8692a'), 0, 0.096, 0, pot)
-      for (let k = 0; k < 3; k++) {
-        const puff = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), new THREE.MeshBasicMaterial({ color: '#fff', transparent: true, opacity: 0.22, depthWrite: false }))
-        puff.userData.phase = k / 3
-        pot.add(puff)
-      }
-      pot.position.set(-5.62, 1.01, z)
-      this.scene.add(pot)
-      this.pots.push(pot)
-      const spill = new THREE.Group()
-      for (const [dx, dz, r] of [[0, 0, 0.16], [0.12, 0.13, 0.09], [0.1, -0.15, 0.07]]) {
-        const blob = new THREE.Mesh(new THREE.CircleGeometry(r, 16), new THREE.MeshLambertMaterial({ color: '#c4501d' }))
-        blob.rotation.x = -Math.PI / 2
-        blob.position.set(dx, 0, dz)
-        spill.add(blob)
-      }
-      spill.position.set(-5.55, 1.016, z)
-      this.scene.add(spill)
-      this.spills.push(spill)
-      this.target({ t: 'burner', i }, 0.8, 0.5, 0.8, -5.6, 1.1, z)
-    })
-    this.box(0.36, 0.62, 0.42, lambert('#e6e9ea'), -5.72, 1.24, 0.1)
-    this.box(0.02, 0.46, 0.09, dark, -5.535, 1.26, 0.1)
-    this.waterLevel = this.box(0.025, 0.44, 0.06, glow('#6fc1e8'), -5.53, 1.26, 0.1)
-    this.target({ t: 'water' }, 0.55, 0.9, 0.62, -5.68, 1.3, 0.1)
-  }
-
-  private seating() {
-    const wood = lambert('#b98a5e')
-    const dark = lambert('#3c4148')
-    this.block({ ...WINDOW_BAR, z1: 4.45 }, 0.98, 1.03, wood)
-    for (const x of [-5.3, -2.9, -0.5]) this.box(0.05, 0.98, 0.3, dark, x, 0.49, 4.28)
-    const cx = (TABLE.x0 + TABLE.x1) / 2
-    const cz = (TABLE.z0 + TABLE.z1) / 2
-    this.cylinder(0.5, 0.5, 0.04, lambert('#f0ece2'), cx, 0.78, cz)
-    this.cylinder(0.03, 0.03, 2.5, lambert('#d6d6d2'), cx, 1.25, cz)
-    this.cylinder(0.05, 1.5, 0.4, lambert(PALETTE.persimmon), cx, 2.6, cz)
-    SEATS.forEach((s, i) => {
-      if (s.outside) {
-        const c = lambert('#2f7d4a')
-        this.box(0.44, 0.04, 0.44, c, s.x, 0.5, s.z)
-        this.box(0.04, 0.5, 0.44, c, s.x + (s.x < cx ? -0.22 : 0.22), 0.76, s.z)
-        for (const dx of [-0.19, 0.19]) for (const dz of [-0.19, 0.19]) this.box(0.035, 0.5, 0.035, c, s.x + dx, 0.25, s.z + dz)
-      } else {
-        this.cylinder(0.18, 0.18, 0.05, lambert(PALETTE.persimmon), s.x, 0.62, s.z)
-        this.cylinder(0.025, 0.025, 0.6, dark, s.x, 0.3, s.z)
-        this.cylinder(0.17, 0.17, 0.02, dark, s.x, 0.012, s.z)
-      }
-      const at = this.seatTop(i)
-      const mess = new THREE.Group()
-      this.cylinder(0.1, 0.075, 0.09, lambert('#f7f0df'), 0, 0.045, 0, mess).rotation.z = 0.12
-      this.cylinder(0.035, 0.03, 0.1, lambert('#d8322a'), 0.15, 0.035, 0.06, mess).rotation.z = Math.PI / 2
-      this.box(0.13, 0.012, 0.09, lambert('#fff'), -0.14, 0.01, -0.05, mess).rotation.y = 0.5
-      this.box(0.22, 0.01, 0.012, wood, 0.02, 0.1, 0.02, mess).rotation.y = 0.4
-      mess.position.set(at.x, at.y, at.z)
-      this.scene.add(mess)
-      this.mess.push(mess)
-      this.target({ t: 'seat', i }, 0.65, 0.5, 0.55, at.x, at.y + 0.1, at.z)
-    })
+  /** An uneven, slightly raised patch of liquid. */
+  private splash(x: number, y: number, z: number, r: number, seed: number, material: THREE.Material) {
+    const rnd = lottery(seed)
+    const waves = Array.from({ length: 5 }, (_, i) => [i + 2, rnd() * 6.28, (0.24 * rnd()) / (i * 0.5 + 1)])
+    const shape = new THREE.Shape(Array.from({ length: 56 }, (_, i) => {
+      const a = (i / 56) * Math.PI * 2
+      const k = r * (1 + waves.reduce((s, [n, p, amp]) => s + Math.sin(a * n + p) * amp, 0))
+      return new THREE.Vector2(Math.cos(a) * k, Math.sin(a) * k * 0.86)
+    }))
+    const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shape, 1).rotateX(-Math.PI / 2), material)
+    mesh.position.set(x, y, z)
+    this.scene.add(mesh)
+    return mesh
   }
 
   private seatTop(i: number) {
     const s = SEATS[i]
-    return s.outside ? { x: s.x + (s.x < -3.5 ? 0.62 : -0.62), y: 0.8, z: s.z } : { x: s.x, y: 1.03, z: 4.22 }
+    return s.outside ? { x: s.x + Math.sin(s.face) * 0.56, y: 0.772, z: s.z } : { x: s.x, y: 1.03, z: 4.2 }
   }
 
-  private storeroom() {
-    const steel = lambert('#7c838b')
-    for (const y of [0.15, 1.05]) this.block(RACK, y - 0.04, y, steel)
-    for (const x of [RACK.x0, RACK.x1]) for (const z of [RACK.z0 + 0.05, RACK.z1 - 0.05]) this.box(0.05, 1.9, 0.05, steel, x, 0.95, z)
+  private tables() {
+    const { gloss, matte, steel, oak } = this.m.inside
+    SEATS.forEach((_, i) => {
+      const at = this.seatTop(i)
+      this.mess.push(this.prop(this.scene, at.x, at.y, at.z, (b) => {
+        b.lathe(steel, '#d8d3c6', [[0, 0], [0.08, 0], [0.115, 0.066], [0.121, 0.068], [0.111, 0.066], [0.1, 0.02], [0, 0.02]], 0, 0.004, 0, 24, { rz: 0.05 })
+        b.tube(gloss, '#b8421a', 0.095, 0.09, 0.004, 0, 0.026, 0)
+        b.tube(gloss, '#c92f22', 0.032, 0.032, 0.12, 0.17, 0.033, 0.06, { rz: Math.PI / 2, ry: 0.5 })
+        for (const [x, z, r] of [[-0.15, -0.06, 0.5], [-0.12, 0.07, 1.4], [0.1, -0.1, 2.2]]) b.add(matte, '#fbfaf6', new THREE.IcosahedronGeometry(0.032, 0), x, 0.022, z, { ry: r, rx: r })
+        b.box(oak, '#ffffff', 0.21, 0.006, 0.006, 0.02, 0.075, 0.01, { ry: 0.4 })
+        b.box(oak, '#ffffff', 0.21, 0.006, 0.006, 0.03, 0.075, 0.035, { ry: 0.25 })
+        b.round(gloss, '#d23a26', 0.11, 0.008, 0.09, -0.02, 0.008, 0.15, 0.003, { ry: 0.7 })
+      }))
+      this.target({ t: 'seat', i }, 0.65, 0.5, 0.6, at.x, at.y + 0.1, at.z)
+    })
+  }
+
+  private jobs() {
+    const { gloss, matte } = this.m.inside
+    const water = new THREE.MeshStandardMaterial({ color: '#6b7075', roughness: 0.04, transparent: true, opacity: 0.45, envMap: this.m.env.inside })
+    boxReflections(water, new THREE.Vector3(-6, 0, -4.5), new THREE.Vector3(6, 2.9, 4.55), this.m.storeCentre)
+    PUDDLES.forEach((p, i) => {
+      this.puddles.push(this.splash(p.x, 0.0095, p.z, 0.34, 11 + i * 3, water))
+      this.target({ t: 'puddle', i }, 0.75, 0.1, 0.7, p.x, 0.05, p.z)
+    })
+    const crateModel = (parent: THREE.Object3D, x: number, y: number, z: number) => this.prop(parent, x, y, z, (b) => {
+      b.round(gloss, '#2459a8', 0.52, 0.28, 0.4, 0, 0.14, 0, 0.015)
+      b.box(matte, '#0f2342', 0.47, 0.01, 0.35, 0, 0.281, 0)
+      for (let i = 0; i < 8; i++) b.box(matte, '#173c74', 0.034, 0.15, 0.004, -0.21 + i * 0.06, 0.13, 0.2)
+      for (let i = 0; i < 6; i++) b.round(gloss, ['#f3e6a4', '#e9e8e4', '#c8322b', '#3d8a4e', '#f0b64a', '#2f6fb3'][i], 0.13, 0.08, 0.15, -0.15 + (i % 3) * 0.15, 0.3, -0.08 + Math.floor(i / 3) * 0.17, 0.02, { ry: i * 0.3 })
+    })
+    CRATES.forEach((p, i) => {
+      this.crates.push(crateModel(this.scene, p.x, 0.005, p.z))
+      this.stored.push(crateModel(this.scene, DROPOFF.x + (i === 2 ? 0.03 : 0), 0.125 + i * 0.285, DROPOFF.z))
+      this.target({ t: 'delivery', i }, 0.6, 0.45, 0.5, p.x, 0.22, p.z)
+    })
+    this.target({ t: 'dropoff' }, 1, 1.3, 1, DROPOFF.x, 0.6, DROPOFF.z)
+    this.hand.userData.crate = crateModel(new THREE.Group(), 0, -0.16, 0)
     PRODUCTS.forEach((p, i) => {
-      const x = RACK.x0 + 0.66 + (i % 4) * 1.33
-      const y = i < 4 ? 1.05 : 0.15
-      const front = new THREE.MeshLambertMaterial({ map: this.boxLabel(p.id) })
-      const card = lambert('#c39a6b')
-      this.box(0.95, 0.62, 0.55, [card, card, card, card, front, card], x, y + 0.31, -7.62)
-      this.target({ t: 'crate', pid: p.id }, 1.2, 0.8, 0.7, x, y + 0.36, -7.6)
+      const s = crateSpot(i)
+      this.target({ t: 'crate', pid: p.id }, 0.86, 0.66, 0.7, s.x, s.y + 0.02, s.z + 0.08)
     })
-    const plate = canvasTexture(384, 96, (g) => {
-      g.fillStyle = PALETTE.navy
-      g.fillRect(0, 0, 384, 96)
-      text(g, '창고 · Storeroom', 192, 50, 46, PALETTE.cream, 350)
-    })
-    this.plane(1.1, 0.27, new THREE.MeshBasicMaterial({ map: plate }), -4.8, 2.32, -4.48)
+
+    const lever = this.breaker.lever
+    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.12, 0.04), new THREE.MeshStandardMaterial({ color: '#c0281c', roughness: 0.3, envMap: this.m.env.inside }))
+    handle.position.y = 0.05
+    lever.add(handle)
+    lever.position.set(BREAKER.x + 0.075, 1.4, BREAKER.z)
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.014, 10, 8), this.breaker.lamp)
+    lamp.position.set(BREAKER.x + 0.07, 1.44, BREAKER.z + 0.11)
+    this.scene.add(lever, lamp)
+    this.target({ t: 'breaker' }, 0.3, 0.6, 0.55, BREAKER.x + 0.1, 1.45, BREAKER.z)
+    this.target({ t: 'cat' }, 0.5, 0.5, 0.5, 0, 0, 0)
   }
 
-  private boxLabel(pid: ProductId) {
-    const p = product(pid)
-    return canvasTexture(384, 250, (g) => {
-      g.fillStyle = '#c39a6b'
-      g.fillRect(0, 0, 384, 250)
-      g.fillStyle = p.color
-      g.fillRect(32, 40, 320, 170)
-      g.fillStyle = p.accent
-      g.fillRect(32, 190, 320, 20)
-      const ink = p.shape === 'triangle' ? p.accent : p.shape === 'milk' ? '#3a3115' : '#fff8ea'
-      text(g, p.ko, 192, 98, 70, ink, 290)
-      text(g, p.name, 192, 158, 34, ink, 290)
+  private buildCat() {
+    const { matte, gloss } = this.m.inside
+    const orange = '#d98a3d'
+    const ball = (b: Builder, c: string, r: number, sx: number, sy: number, sz: number, x: number, y: number, z: number, o = {}) => b.add(c === '#111' || c === '#9ad04a' ? gloss : matte, c, new THREE.SphereGeometry(r, 18, 14).scale(sx, sy, sz), x, y, z, o)
+    const stripes = (_x: number, y: number, z: number) => (Math.sin(y * 95 + z * 40) > 0.45 ? 0.62 : 1)
+    this.scene.add(this.cat)
+    this.prop(this.cat, 0, 0, 0, (b) => {
+      ball(b, orange, 0.1, 0.95, 1.05, 1.15, 0, 0.1, -0.05, { shade: stripes })
+      ball(b, orange, 0.085, 0.86, 1.3, 0.85, 0, 0.18, 0.03, { shade: stripes, rx: 0.2 })
+      ball(b, '#f7efe2', 0.05, 0.9, 1.4, 0.7, 0, 0.17, 0.075)
+      ball(b, orange, 0.068, 1.08, 0.95, 0.98, 0, 0.315, 0.06, { shade: (x: number, y: number) => (y > 0.03 && Math.sin(x * 160) > 0.3 ? 0.62 : 1) })
+      ball(b, '#f7efe2', 0.03, 1.2, 0.8, 0.9, 0, 0.297, 0.112)
+      ball(b, '#d9707a', 0.007, 1.3, 0.8, 1, 0, 0.308, 0.138)
+      for (const s of [-1, 1]) {
+        b.add(matte, orange, new THREE.ConeGeometry(0.028, 0.055, 4), s * 0.042, 0.385, 0.05, { rz: -s * 0.22, ry: 0.78 })
+        b.add(matte, '#e8b0a0', new THREE.ConeGeometry(0.016, 0.036, 4), s * 0.041, 0.38, 0.06, { rz: -s * 0.22, ry: 0.78 })
+        ball(b, '#9ad04a', 0.0125, 1, 1, 0.6, s * 0.027, 0.325, 0.117)
+        ball(b, '#111', 0.0075, 0.6, 1.2, 0.6, s * 0.027, 0.325, 0.1225)
+        ball(b, '#f7efe2', 0.026, 0.95, 0.7, 1.4, s * 0.035, 0.018, 0.1)
+        b.tube(matte, orange, 0.024, 0.022, 0.13, s * 0.035, 0.08, 0.085, undefined, 12)
+        ball(b, orange, 0.05, 0.75, 0.9, 1.3, s * 0.075, 0.048, -0.02, { shade: stripes })
+      }
+    })
+    this.catTail = this.prop(this.cat, 0.03, 0.03, -0.14, (b) => {
+      const curve = new THREE.CatmullRomCurve3([[0, 0, 0], [0.09, -0.005, -0.03], [0.17, -0.005, 0.03], [0.19, 0, 0.12], [0.16, 0.01, 0.18]].map(([x, y, z]) => new THREE.Vector3(x, y, z)))
+      b.add(matte, orange, new THREE.TubeGeometry(curve, 24, 0.018, 10), 0, 0, 0, { shade: (x, _y, z) => (Math.sin((x + z) * 110) > 0.3 ? 0.62 : 1) })
     })
   }
 
   reset() {
-    for (const { person, bowl } of this.people.values()) this.scene.remove(person.group, bowl)
-    this.people.clear()
+    for (const id of [...this.guests.keys()]) this.dismiss(id)
     this.counterKey = ''
+    this.tagKey = ''
+    this.traffic = { x: 60, wait: 14 }
   }
 
-  headOf(c: Customer): THREE.Vector3 { return new THREE.Vector3(c.x, 1.98, c.z) }
+  headOf(c: Customer): THREE.Vector3 {
+    const sitting = c.phase === 'eating' && !c.moving
+    return new THREE.Vector3(c.x, sitting ? 1.62 : 1.96, c.z)
+  }
 
   sync(s: Shift, player: { x: number; z: number }, t: number, dt: number) {
-    for (const p of PRODUCTS) {
-      this.shelfStock[p.id].count = s.stock[p.id]
-      this.drawTag(p.id, s.isPromo(p.id))
-    }
-    this.syncPeople(s, t, dt)
+    this.stock.show(s.stock)
+    this.drawTags(s)
+    this.light(s, dt)
+    this.syncGuests(s, player, dt)
     this.syncCounter(s)
     this.syncHand(s)
+    this.syncTaxi(s, dt)
 
     const near = (p: { x: number; z: number }) => Math.hypot(p.x - 1.9, p.z - DOOR.z) < 1.7
-    const open = near(player) || s.customers.some(near) ? 0.74 : 0
+    const open = s.power && (near(player) || s.customers.some(near)) ? 0.74 : 0
     this.doors.forEach((d, i) => {
       const x = 1.9 + (i ? 1 : -1) * (0.4 + open)
       d.position.x += (x - d.position.x) * Math.min(1, dt * 7)
     })
 
     s.burners.forEach((b, i) => {
-      const user = s.customers.find((c) => c.id === b.user)
+      const user = s.find(b.user)
       this.pots[i].visible = !!user && !user.moving
       this.spills[i].visible = b.dirty
-      for (const puff of this.pots[i].children) {
-        if (puff.userData.phase === undefined) continue
-        const f = (t * 0.5 + puff.userData.phase) % 1
-        puff.position.set(Math.sin(f * 5 + i) * 0.05, 0.14 + f * 0.5, 0)
-        puff.scale.setScalar(0.6 + f)
-      }
+      this.steam[i].forEach((puff, k) => {
+        const f = (t * 0.45 + k / 5) % 1
+        puff.position.set(Math.sin(f * 5 + k * 2) * 0.05, 0.1 + f * 0.55, 0)
+        puff.scale.setScalar(0.12 + f * 0.26)
+        puff.material.opacity = 0.24 * Math.sin(f * Math.PI) * this.level
+      })
     })
-    s.seats.forEach((seat, i) => { this.mess[i].visible = seat.dirty })
-    const level = Math.max(0.02, s.water / RULES.waterMax)
+    this.mess.forEach((m, i) => { m.visible = !!s.seats[i]?.dirty })
+    this.puddles.forEach((p, i) => { p.visible = s.puddles[i] })
+    this.crates.forEach((c, i) => { c.visible = s.delivery[i] === 'here' })
+    this.stored.forEach((c, i) => { c.visible = i < s.delivered })
+    for (const pid of FRESH) this.expired[pid].visible = s.expired[pid] > 0
+    this.scene.getObjectByName('second-table')!.visible = s.seats.length > 5
+    const level = Math.max(0.02, s.water / s.waterMax)
     this.waterLevel.scale.y = level
     this.waterLevel.position.y = 1.04 + 0.22 * level
 
-    const rain = this.rain.geometry.attributes.position as THREE.BufferAttribute
-    const a = rain.array as Float32Array
-    for (let i = 1; i < a.length; i += 6) {
-      let y = a[i] - dt * 9
-      if (y < -0.1) y += 7
-      a[i] = y
-      a[i + 3] = y + 0.28
-    }
-    rain.needsUpdate = true
+    this.breaker.lever.rotation.z = s.power ? 0 : Math.PI
+    this.breaker.lamp.color.set(s.power ? '#3dff7a' : Math.sin(t * 7) > 0 ? '#ff2a1c' : '#4a0a06')
+    this.cat.visible = s.cat !== 'none'
+    const home = s.cat === 'friend' ? { x: (FREEZER.x0 + FREEZER.x1) / 2 + 0.3, y: 0.836, z: 4.12, ry: Math.PI } : { x: CAT.x, y: 0.005, z: CAT.z, ry: 0.5 }
+    this.cat.position.set(home.x, home.y, home.z)
+    this.cat.rotation.y = home.ry
+    this.catTail.rotation.y = Math.sin(t * 1.3) * 0.14
+    this.targets.find((x) => x.userData.action.t === 'cat')!.position.set(home.x, home.y + 0.2, home.z)
+
+    this.street.update(dt, s.plan.rain, THREE.MathUtils.smoothstep(s.time / 360, 0.86, 1), this.level)
+  }
+
+  /** Power cuts dim the whole store without changing any scene objects. */
+  private light(s: Shift, dt: number) {
+    const goal = s.power ? 1 : 0.045
+    const flicker = !s.power || this.level > 0.98 ? 1 : 0.55 + Math.random() * 0.45
+    this.level += (goal - this.level) * Math.min(1, dt * (s.power ? 5 : 14))
+    if (Math.abs(goal - this.level) < 0.004) this.level = goal
+    const k = this.level * flicker
+    const { inside, outside, glassIn } = this.m
+    for (const m of [inside.matte, inside.gloss, inside.steel, inside.oak, inside.floor, inside.print, inside.print.userData.tags, glassIn] as THREE.MeshStandardMaterial[]) m.envMapIntensity = k
+    for (const m of this.handMaterials) m.envMapIntensity = 0.12 + 0.6 * k
+    this.stock.setLight(k)
+    this.cast.setLight(0.12 + 0.88 * k)
+    inside.glow.color.setScalar(k)
+    inside.lit.color.setScalar(k)
+    outside.own.color.setScalar(0.12 + 0.88 * k)
+    for (const l of this.lamps) if (l.inside) l.light.intensity = l.power * k
   }
 
   /** Everything under the crosshair can change each frame, so targets are gathered on demand. */
   activeTargets(): THREE.Object3D[] {
-    return [...this.targets, ...this.counterGroup.children, ...[...this.people.values()].map((p) => p.person.hit)]
+    return [...this.targets, ...this.counter.children, ...[...this.guests.values()].map((g) => g.person.hit)]
   }
 
-  private syncPeople(s: Shift, t: number, dt: number) {
-    for (const [id, { person, bowl }] of this.people) {
-      if (s.customers.some((c) => c.id === id)) continue
-      this.scene.remove(person.group, bowl)
-      this.people.delete(id)
+  private dismiss(id: number) {
+    const g = this.guests.get(id)!
+    this.scene.remove(g.person.group, g.meal)
+    g.person.dispose()
+    this.guests.delete(id)
+  }
+
+  private motion(c: Customer, talking: boolean): Motion {
+    if (c.moving) return 'walk'
+    switch (c.phase) {
+      case 'eating': return 'sit'
+      case 'pick': return 'take'
+      case 'cooking': return 'look'
+      case 'queue': case 'cook': case 'seat': return c.look % 3 === 0 ? 'phone' : c.type.id === 'office' && c.look % 3 === 1 ? 'drunk' : 'idle'
+      default: return talking || c.speech ? 'talk' : 'idle'
     }
+  }
+
+  private syncGuests(s: Shift, player: { x: number; z: number }, dt: number) {
+    for (const id of [...this.guests.keys()]) if (!s.find(id)) this.dismiss(id)
     for (const c of s.customers) {
-      let entry = this.people.get(c.id)
-      if (!entry) {
-        const person = makePerson(c.type.id, c.look)
+      let g = this.guests.get(c.id)
+      if (!g) {
+        const person = this.cast.make(c.model, c.look)
         person.hit.userData.action = { t: 'cust', id: c.id } satisfies Action
-        const bowl = this.cylinder(0.11, 0.08, 0.1, lambert('#f7f0df'), 0, 0, 0)
-        entry = { person, bowl }
-        this.people.set(c.id, entry)
-        this.scene.add(person.group)
+        g = { person, meal: new THREE.Group(), fed: '' }
+        this.guests.set(c.id, g)
+        this.scene.add(person.group, g.meal)
         person.group.rotation.y = c.heading
       }
-      const { person, bowl } = entry
-      person.group.position.set(c.x, 0, c.z)
-      const turn = Math.atan2(Math.sin(c.heading - person.group.rotation.y), Math.cos(c.heading - person.group.rotation.y))
-      person.group.rotation.y += turn * Math.min(1, dt * 9)
+      const { person, meal } = g
       const sitting = c.phase === 'eating' && !c.moving
-      person.pose(c.moving, sitting, t)
-      bowl.visible = sitting
-      if (sitting) {
+      person.group.position.set(c.x, 0, c.z)
+      const [dx, dz] = [player.x - c.x, player.z - c.z]
+      const talking = s.talk?.id === c.id
+      // Stools swivel, so whoever sits at the window can turn round to talk.
+      const swivel = talking && sitting && !SEATS[c.seat].outside ? THREE.MathUtils.clamp(wrap(Math.atan2(dx, dz) - c.heading), -2, 2) * 0.85 : 0
+      person.group.rotation.y += wrap(c.heading + swivel - person.group.rotation.y) * Math.min(1, dt * (swivel ? 4 : 9))
+      person.play(this.motion(c, talking), c.moving ? c.type.speed / 1.3 : 1)
+      const angle = wrap(Math.atan2(dx, dz) - person.group.rotation.y)
+      const attentive = !c.moving && Math.hypot(dx, dz) < 3.2 && Math.abs(angle) < 1.7 && (c.phase === 'till' || c.phase === 'eating' || !!c.speech)
+      person.update(dt, sitting ? (SEATS[c.seat]?.outside ? 0 : 0.18) : 0, attentive ? angle : 0, THREE.MathUtils.clamp((8.5 - c.z) / 4.5, 0.42, 1))
+      meal.visible = sitting
+      if (sitting && g.fed !== String(c.seat)) {
+        g.fed = String(c.seat)
+        meal.clear()
         const at = this.seatTop(c.seat)
-        bowl.position.set(at.x, at.y + 0.05, at.z)
+        meal.position.set(at.x, at.y, at.z)
+        const facing = SEATS[c.seat].face
+        const pids = [...new Set(c.basket.map((i) => i.pid))].sort((a, b) => +COOKED.includes(b) - +COOKED.includes(a)).slice(0, 3)
+        pids.forEach((pid, i) => {
+          const spread = [0, 0.2, -0.2][i]
+          const holder = COOKED.includes(pid) ? this.bowl.clone() : this.pack(pid)
+          holder.position.set(Math.cos(facing) * -spread, 0.002, Math.sin(facing) * spread + (i ? 0.02 : 0))
+          holder.rotation.y += facing + Math.PI
+          meal.add(holder)
+        })
       }
     }
+  }
+
+  private pack(pid: ProductId, look = 0): THREE.Object3D {
+    const models = this.stock.models.get(pid)!
+    const m = models[look % models.length]
+    return new THREE.Mesh(m.geometry, m.material)
   }
 
   private syncCounter(s: Shift) {
     const c = s.atTill
-    const key = c ? `${c.id}:${c.basket.map((i) => +i.scanned).join('')}` : ''
+    const key = c ? `${c.id}:${c.parcel}:${c.basket.map((i) => +i.scanned).join('')}` : ''
     if (key !== this.counterKey) {
       this.counterKey = key
-      this.counterGroup.clear()
-      c?.basket.forEach((item, i) => {
-        const model = this.models[item.pid]
-        const mesh = new THREE.Mesh(model.geometry, model.material)
-        mesh.position.set(item.scanned ? 3.36 : 3.62, 0.972, 1 + i * 0.29)
-        mesh.rotation.y = Math.PI / 2
-        const pad = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.34, 0.28), glow('#fff'))
-        pad.position.copy(mesh.position).setY(1.1)
+      this.counter.clear()
+      const place = (o: THREE.Object3D, action: Action, x: number, z: number) => {
+        o.position.set(x, 0.974, z)
+        o.traverse((k) => { k.userData.action = action })
+        const pad = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.32, 0.27))
+        pad.position.set(x, 1.1, z)
         pad.visible = false
-        const action: Action = { t: 'item', i }
-        mesh.userData.action = action
         pad.userData.action = action
-        this.counterGroup.add(mesh, pad)
+        this.counter.add(o, pad)
+      }
+      const start = c && c.parcel !== 'none' ? 1.45 : 0.98
+      c?.basket.forEach((item, i) => {
+        const o = this.pack(item.pid, c.look + i)
+        o.rotation.y = -Math.PI / 2 + (i % 3 - 1) * 0.16
+        place(o, { t: 'item', i }, item.scanned ? 3.8 : 3.4, start + i * 0.27)
       })
+      if (c && c.parcel !== 'none') {
+        const o = this.prop(new THREE.Group(), 0, 0, 0, (b) => {
+          const { matte } = this.m.inside
+          b.round(matte, '#bd9361', 0.34, 0.24, 0.38, 0, 0.12, 0, 0.006)
+          b.box(matte, '#dcc79a', 0.345, 0.243, 0.05, 0, 0.12, 0)
+          if (c.parcel === 'done') { b.box(matte, '#ffffff', 0.17, 0.002, 0.12, 0.06, 0.2425, 0.1); b.box(matte, '#2a2a2a', 0.12, 0.002, 0.03, 0.06, 0.2435, 0.12); b.box(matte, PALETTE.persimmon, 0.17, 0.002, 0.02, 0.06, 0.2435, 0.05) }
+        })
+        place(o, { t: 'parcel' }, 3.55, 1.05)
+      }
     }
-    const shown = c ? WON(s.total(c.basket.filter((i) => i.scanned))) : ''
-    if (shown !== this.till.shown) {
-      this.till.shown = shown
-      const g = this.till.ctx
-      g.fillStyle = '#10241c'
-      g.fillRect(0, 0, 256, 160)
-      text(g, c ? '합계 Total' : '또와25', 128, 42, 34, '#8fd0b2', 236)
-      text(g, c ? shown : '어서 오세요', 128, c ? 104 : 88, c ? 62 : 38, '#e8fff4', 236)
-      if (!c) text(g, 'Welcome', 128, 128, 30, '#e8fff4', 236)
-      this.till.texture.needsUpdate = true
+    const shown = !s.power ? 'off' : c ? WON(s.total(c.basket.filter((i) => i.scanned), c.parcel === 'done')) : ''
+    if (shown === this.till.shown) return
+    this.till.shown = shown
+    const { g, texture } = this.till
+    g.fillStyle = s.power ? '#f4f1ea' : '#050607'
+    g.fillRect(0, 0, 384, 256)
+    if (s.power) {
+      g.fillStyle = PALETTE.persimmon
+      g.fillRect(0, 0, 384, 50)
+      text(g, '또와25 POS', 16, 27, 30, '#fff', { align: 'left' })
+      text(g, c ? '합계 Total' : '어서 오세요', 192, 98, 34, '#4b5262')
+      text(g, c ? shown : 'Welcome', 192, 162, c ? 72 : 48, '#1b2233', { max: 350 })
+      for (let i = 0; i < 4; i++) { g.fillStyle = ['#2f7d4a', '#27406e', '#f0a62a', '#b3261e'][i]; g.fillRect(16 + i * 90, 212, 82, 32) }
     }
+    texture.needsUpdate = true
   }
 
   private syncHand(s: Shift) {
-    const pid = s.held?.pid ?? null
-    if (pid === this.handPid) return
-    this.handPid = pid
+    const key = !s.held ? '' : s.held.kind === 'box' ? s.held.pid : 'delivery'
+    if (key === this.handKey) return
+    this.handKey = key
     this.hand.clear()
-    if (!pid) return
-    const card = lambert('#c39a6b')
-    const front = new THREE.MeshLambertMaterial({ map: this.boxLabel(pid) })
-    this.box(0.46, 0.28, 0.32, [card, card, card, card, front, card], 0, 0, 0, this.hand)
+    if (!s.held) return
+    if (s.held.kind === 'delivery') { this.hand.add(this.hand.userData.crate); return }
+    const env = this.m.env.inside
+    const card = new THREE.MeshStandardMaterial({ color: '#c39a6b', roughness: 0.85, envMap: env })
+    const front = new THREE.MeshStandardMaterial({ map: canvasTexture(384, 244, cartonFace(product(s.held.pid))), roughness: 0.85, envMap: env })
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.3, 0.34), [card, card, front, card, front, card])
+    this.handMaterials = [card, front]
+    this.hand.add(box)
+  }
+
+  /** The taxi passes now and then, and waits outside whenever Mr. Park is in. */
+  private syncTaxi(s: Shift, dt: number) {
+    const parked = s.customers.some((c) => c.regular === 'park' && c.phase !== 'leave')
+    const tr = this.traffic
+    if (parked && tr.x < 3.2 && tr.x > -50) tr.x = 60
+    const stop = parked ? 3.4 : -62
+    if (tr.x <= -62) { if ((tr.wait -= dt) < 0) Object.assign(tr, { x: 62, wait: 18 + Math.random() * 20 }) }
+    else tr.x = Math.max(stop, tr.x - dt * Math.min(9.5, 0.4 + Math.abs(tr.x - stop) * 1.1))
+    this.street.taxi.position.set(tr.x, -0.12, 11.75)
+    this.street.taxi.rotation.y = Math.PI
   }
 }
