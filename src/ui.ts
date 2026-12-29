@@ -7,10 +7,10 @@ import { CHAPTER_ONE, NIGHTS, REGULARS, TUTORIAL, type RegularId } from './story
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 
 export type Screen = 'loading' | 'title' | 'playing' | 'pause' | 'summary' | 'book' | 'failed'
-export interface Settings { lang: 'both' | 'en' | 'ko'; quality: 'auto' | 'high' | 'low'; sensitivity: number; volume: number; music: number }
+export interface Settings { lang: 'both' | 'en' | 'ko'; quality: 'auto' | 'low' | 'medium' | 'high'; sensitivity: number; volume: number; music: number }
 
 const KEY = 'ttowa25.settings'
-const CHOICES = { lang: ['both', 'en', 'ko'], quality: ['auto', 'high', 'low'] } as const
+const CHOICES = { lang: ['both', 'en', 'ko'], quality: ['auto', 'low', 'medium', 'high'] } as const
 
 function readSettings(): Settings {
   const s: Settings = { lang: 'both', quality: 'auto', sensitivity: 1, volume: 0.7, music: 0.6 }
@@ -77,8 +77,17 @@ export class UI {
     this.onSettings(this.settings)
   }
 
+  /** Moves the loading bar, then gives the browser a moment to show it before the next heavy job. */
+  async loaded(share: number) {
+    $('loaded').setAttribute('aria-valuenow', String(Math.round(share * 100)))
+    $('loaded').querySelector('i')!.style.transform = `translateX(${(share - 1) * 100}%)`
+    // Hidden tabs draw no frames, so a timer keeps them loading
+    await new Promise<void>((done) => { requestAnimationFrame(() => setTimeout(done)); setTimeout(done, 400) })
+  }
+
   show(screen: Screen) {
     document.body.dataset.screen = screen
+    if (screen !== 'loading') setTimeout(() => document.getElementById('loading')?.remove(), 600)
     const focus = { title: 'start', pause: 'resume', summary: 'again', book: 'book-close', failed: 'reload' }[screen as string]
     if (focus) $(focus).focus({ preventScroll: true })
     if (screen === 'summary' || screen === 'book') $(screen).scrollTop = 0

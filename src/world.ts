@@ -31,14 +31,14 @@ export class World {
 
   private m: Materials
   private renderer: THREE.WebGLRenderer
-  private street: Street
-  private stock: Stock
-  private cast: Cast
+  private street!: Street
+  private stock!: Stock
+  private cast!: Cast
   private targets: THREE.Object3D[] = []
   private guests = new Map<number, Guest>()
-  private counter: Counter
-  private decor: Decor
-  private hands: Hands
+  private counter!: Counter
+  private decor!: Decor
+  private hands!: Hands
   private tags = document.createElement('canvas')
   private tagTexture = new THREE.CanvasTexture(this.tags)
   private tagKey = ''
@@ -65,35 +65,32 @@ export class World {
   private ceiling: THREE.DirectionalLight[] = []
   private traffic = { x: 60, wait: 14 }
 
-  constructor(renderer: THREE.WebGLRenderer, private camera: THREE.PerspectiveCamera, calm: boolean) {
+  constructor(renderer: THREE.WebGLRenderer, private camera: THREE.PerspectiveCamera, private calm: boolean) {
     this.renderer = renderer
     // Fixtures never move, so their shadows are drawn once and again only when shelves change.
     renderer.shadowMap.enabled = true
     renderer.shadowMap.type = THREE.VSMShadowMap
     renderer.shadowMap.autoUpdate = false
     this.m = makeMaterials(renderer)
-    this.cast = new Cast(this.m.env.inside)
-    this.lights()
-    buildStore(this.scene, this.m)
-    this.street = buildStreet(this.scene, this.m, calm)
-    this.stock = new Stock(this.scene, this.m.env.inside)
-    this.counter = new Counter(this.scene, this.m, (pid, v) => this.pack(pid, v), calm)
-    this.decor = new Decor(this.scene, this.m)
-    this.hands = new Hands(this.m.env.inside, calm)
-    this.shelfTags()
-    this.frontDoors()
-    this.cooking()
-    this.tables()
-    this.jobs()
-    this.buildCat()
-    camera.add(this.hands.group)
-    this.scene.add(camera)
   }
 
-  /** Photographs the finished store once its textures arrive, so shiny surfaces reflect the real room. */
-  async load() {
+  /** Builds the store a piece at a time, then photographs it once its textures arrive, so shiny surfaces reflect the real room. */
+  async load(loaded: (share: number) => Promise<void>) {
+    const jobs = [
+      () => { this.cast = new Cast(this.m.env.inside); this.lights(); buildStore(this.scene, this.m) },
+      () => { this.street = buildStreet(this.scene, this.m, this.calm) },
+      () => { this.stock = new Stock(this.scene, this.m.env.inside) },
+      () => { this.counter = new Counter(this.scene, this.m, (pid, v) => this.pack(pid, v), this.calm) },
+      () => { this.decor = new Decor(this.scene, this.m); this.hands = new Hands(this.m.env.inside, this.calm) },
+      () => { this.shelfTags(); this.frontDoors(); this.cooking(); this.tables(); this.jobs(); this.buildCat() },
+    ]
+    for (const [i, job] of jobs.entries()) { job(); await loaded((i + 1) / 8) }
+    this.camera.add(this.hands.group)
+    this.scene.add(this.camera)
     await surfacesReady
+    await loaded(7 / 8)
     this.capture()
+    await loaded(1)
   }
 
   /** Phones can throw away everything drawn on the graphics chip. Painted textures come back by themselves, but light does not. */

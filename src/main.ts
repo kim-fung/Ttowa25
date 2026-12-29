@@ -24,6 +24,7 @@ const ui = new UI()
 declare const __GLYPHS__: string
 
 async function boot() {
+  void ui.loaded(0.05)
   const canvas = document.getElementById('view') as HTMLCanvasElement
   let renderer: THREE.WebGLRenderer
   try {
@@ -38,13 +39,16 @@ async function boot() {
   // Signs and packs are painted once, so every Korean glyph they use has to be ready first.
   const fonts = ['Do Hyeon', 'Nanum Pen Script'].map((f) => document.fonts.load(`40px "${f}"`, __GLYPHS__))
   await Promise.race([Promise.all(fonts), new Promise((r) => setTimeout(r, 6000))]).catch(() => {})
+  await ui.loaded(0.2)
 
   const calm = matchMedia('(prefers-reduced-motion: reduce)')
   const camera = new THREE.PerspectiveCamera(68, 1, 0.05, 120)
   const world = new World(renderer, camera, calm.matches)
+  await ui.loaded(0.3)
   try {
-    await world.load()
-  } catch {
+    await world.load((share) => ui.loaded(0.3 + share * 0.45))
+  } catch (e) {
+    console.error(e)
     ui.fail('files')
     return
   }
@@ -68,6 +72,8 @@ async function boot() {
   /* Picture quality. Automatic mode trades sharpness for a steady frame rate. */
   const sharpest = Math.min(devicePixelRatio, HANDHELD ? 1.5 : 1.75)
   let scale = sharpest
+  /** Where each setting starts. Only Automatic moves from there, and only Low goes without shadows. */
+  const SHARPNESS = { auto: HANDHELD ? Math.min(devicePixelRatio, 1.2) : sharpest, low: 0.7, medium: Math.min(devicePixelRatio * 0.85, 1.25), high: Math.min(devicePixelRatio, 2) }
   let picture = ''
   /** Frames still to draw behind a menu, where nothing moves. */
   let stale = 0
@@ -101,7 +107,7 @@ async function boot() {
     const { quality, sensitivity, volume, music } = ui.settings
     if (quality !== picture) {
       picture = quality
-      scale = quality === 'low' ? 0.7 : quality === 'high' ? Math.min(devicePixelRatio, 2) : HANDHELD ? Math.min(devicePixelRatio, 1.2) : sharpest
+      scale = SHARPNESS[quality]
       world.setDetail(quality !== 'low')
       resize()
     }
@@ -315,9 +321,14 @@ async function boot() {
     return { distance, pan: distance < 0.6 ? 0 : (ear.x / distance) * 0.8 }
   }
 
+  const outFront = (t: number) => {
+    const drift = calm.matches ? 0 : Math.sin(t * 0.12) * 0.5
+    camera.position.set(-4.4 + drift, 1.75, 13.4)
+    camera.lookAt(-3.4 + drift * 0.4, 2.35, 4)
+  }
   const timer = new THREE.Timer()
   let drawn = 0
-  renderer.setAnimationLoop((now) => {
+  const frame = (now: number) => {
     if (now - drawn < FRAME_GAP) return
     drawn = now
     timer.update(now)
@@ -353,23 +364,28 @@ async function boot() {
       ui.hud(shift, camera.position.distanceTo(TILL) < 2.6)
       ui.speech(shift.customers, shift.talk?.id ?? null, camera, (c) => world.headOf(c))
       if (shift.over) finish(false)
-    } else if (screen === 'title' || screen === 'loading') {
-      const drift = calm.matches ? 0 : Math.sin(t * 0.12) * 0.5
-      camera.position.set(-4.4 + drift, 1.75, 13.4)
-      camera.lookAt(-3.4 + drift * 0.4, 2.35, 4)
-    }
+    } else if (screen === 'title') outFront(t)
     const still = ['pause', 'summary', 'book'].includes(screen)
     if (still && stale-- <= 0) return
     const { x, z } = screen === 'title' ? { x: 99, z: 99 } : camera.position
     world.sync(shift, { x, z, walked: player.walked }, t, still ? 0 : dt, doing)
     renderer.render(world.scene, camera)
-  })
+  }
 
   if (import.meta.env.DEV) Object.assign(window, { dev: { get shift() { return shift }, set shift(s) { shift = s }, get save() { return save }, player, camera, renderer, world } })
   apply()
   world.dress(save.shown, shift)
   ui.title(save)
+
+  // The first picture is by far the slowest, so it is drawn before the loading screen lifts
+  outFront(0)
+  world.sync(shift, { x: 99, z: 99, walked: 0 }, 0, 0)
+  await renderer.compileAsync(world.scene, camera)
+  await ui.loaded(0.9)
+  renderer.render(world.scene, camera)
+  await ui.loaded(1)
   go('title')
+  renderer.setAnimationLoop(frame)
 }
 
-void boot()
+boot().catch((e) => { console.error(e); ui.fail('files') })

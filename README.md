@@ -40,7 +40,7 @@ Collect all 18 flavours in the flavour book:
 | T | Skip the first-night lessons | | |
 | Esc | Pause and settings | | |
 
-You can play in English, Korean or both at once. If it runs slowly, choose **Smoothest** under Picture in the pause menu, and check that hardware acceleration is on in your browser.
+You can play in English, Korean or both at once. If it runs slowly, set **Graphics** to **Medium** or **Low** on the title screen or in the pause menu, and check that hardware acceleration is on in your browser.
 
 ## Run it yourself
 

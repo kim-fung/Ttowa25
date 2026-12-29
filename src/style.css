@@ -263,21 +263,28 @@ body:not([data-screen='playing'], [data-screen='pause']) #hud, body:not([data-sc
 
 /* Screens */
 .screen { position: fixed; display: none; }
-body[data-screen='loading'] #loading,
 body[data-screen='title'] #title,
 body[data-screen='pause'] #pause,
 body[data-screen='summary'] #summary,
 body[data-screen='book'] #book,
 body[data-screen='failed'] #failed { display: block; }
 
-#loading { inset: 0; display: grid; place-content: center; justify-items: center; gap: 0.6rem; background: var(--night); color: var(--cream); }
-body:not([data-screen='loading']) #loading { display: none; }
-body[data-screen='loading'] #loading { display: grid; }
+/* Everything that moves here uses only transform and opacity, so it keeps going while the store is being built */
+#loading { inset: 0; z-index: 5; display: grid; place-content: center; justify-items: center; gap: 0.6rem; background: var(--night); color: var(--cream); }
+body:not([data-screen='loading']) #loading { opacity: 0; visibility: hidden; transition: opacity 0.4s, visibility 0s 0.4s; }
 #loading h1 { font: 400 4.5rem/1 var(--display); color: var(--persimmon); }
-#loading progress { width: 14rem; height: 6px; margin-top: 0.8rem; border: 0; border-radius: 3px; background: #26304a; overflow: hidden; }
-#loading progress::-webkit-progress-bar { background: #26304a; }
-#loading progress::-webkit-progress-value { background: var(--persimmon); }
-#loading progress::-moz-progress-bar { background: var(--persimmon); }
+#loading .cup { position: relative; width: 6rem; margin-bottom: 0.4rem; padding-top: 2.6rem; }
+#loading .cup svg { display: block; width: 100%; overflow: visible; }
+#loading .cup i { position: absolute; top: 0.6rem; left: calc(50% - 0.25rem); width: 0.5rem; height: 2rem; border-radius: 0.25rem; background: var(--cream); opacity: 0; will-change: transform, opacity; animation: steam 2.4s ease-in-out infinite; }
+#loading .cup i:nth-child(1) { margin-left: -1.5rem; animation-delay: -1.6s; }
+#loading .cup i:nth-child(3) { margin-left: 1.5rem; animation-delay: -0.8s; }
+@keyframes steam {
+  0% { transform: translate(0, 0.9rem) scaleY(0.4); opacity: 0; }
+  40% { transform: translate(0.2rem, 0.2rem) scaleY(0.9); opacity: 0.4; }
+  100% { transform: translate(-0.2rem, -0.7rem) scaleY(1.1); opacity: 0; }
+}
+#loaded { width: 14rem; height: 6px; margin-top: 0.8rem; border-radius: 3px; background: #26304a; overflow: hidden; }
+#loaded i { display: block; height: 100%; border-radius: inherit; background: var(--persimmon); transform: translateX(-100%); will-change: transform; transition: transform 0.6s ease-out; }
 
 #title {
   inset: 0 auto 0 0;
@@ -344,6 +351,7 @@ button:not(.primary, :disabled):hover { background: rgb(27 34 51 / 0.08); }
 .panel label { display: grid; gap: 0.3rem; margin-top: 1.1rem; font-weight: 600; }
 .panel input { width: 100%; accent-color: var(--persimmon-deep); }
 .choice { display: flex; flex-wrap: wrap; gap: 0.3rem 1.1rem; margin-top: 1.3rem; padding: 0; border: 0; }
+.choice[data-setting='quality'] { display: grid; grid-template-columns: repeat(2, max-content); column-gap: 1.6rem; }
 .choice legend { padding: 0; margin-bottom: 0.2rem; font-weight: 600; }
 .choice label, .panel .choice label { display: flex; align-items: center; gap: 0.4rem; margin: 0; font-weight: 400; cursor: pointer; }
 .choice input, .panel .choice input { width: 1.05rem; height: 1.05rem; accent-color: var(--persimmon); }
@@ -479,6 +487,8 @@ button:not(.primary, :disabled):hover { background: rgb(27 34 51 / 0.08); }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  #loading .cup i { animation: none; opacity: 0.3; }
+  #loaded i, body:not([data-screen='loading']) #loading { transition: none; }
   .toast { animation-name: fade; }
   @keyframes fade { 0%, 100% { opacity: 0; } 8%, 80% { opacity: 1; } }
 }

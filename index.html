@@ -8,7 +8,7 @@
     <title>Ttowa25: Night Shift · 또와25: 야간 근무</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23e8552b'/><path d='M20 6a10 10 0 1 0 6 16A11 11 0 0 1 20 6z' fill='%23ffd98a'/></svg>" />
   </head>
-  <body data-screen="loading">
+  <body data-screen="loading" data-lang="both">
     <canvas id="view" aria-label="3D view of the store 매장 3D 화면"></canvas>
 
     <!-- Text with data-en and data-ko is filled in by ui.ts, which shows one or both languages. -->
@@ -39,7 +39,15 @@
       <div id="intro" hidden></div>
     </div>
 
-    <div id="loading" class="screen"><h1 lang="ko">또와25</h1><p data-en="Opening the store" data-ko="가게 문을 여는 중"></p><progress aria-label="Loading 불러오는 중"></progress></div>
+    <div id="loading" class="screen">
+      <div class="cup" aria-hidden="true">
+        <i></i><i></i><i></i>
+        <svg viewBox="0 0 96 84"><path d="M58 14 82 0M64 16 90 5" stroke="#d9a35f" stroke-width="4" stroke-linecap="round" /><path d="M10 18h76l-9 60a6 6 0 0 1-6 5H25a6 6 0 0 1-6-5z" fill="#fff3dc" /><path d="M13.300 40h69.400l-3 20H16.300z" fill="#e8552b" /><path d="M16.800 63h62.400l-.9 6H17.700z" fill="#27406e" /><rect x="5" y="12" width="86" height="9" rx="4.500" fill="#fffaf0" /></svg>
+      </div>
+      <h1 lang="ko">또와25</h1>
+      <p data-en="Opening the store" data-ko="가게 문 여는 중"><span class="t"><span lang="en">Opening the store</span> <span lang="ko">가게 문 여는 중</span></span></p>
+      <div id="loaded" role="progressbar" aria-label="Loading 불러오는 중" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+    </div>
 
     <main id="title" class="screen">
       <h1><span lang="ko">또와25</span><span data-en="Ttowa25: Night Shift" data-ko="야간 근무"></span></h1>
@@ -48,6 +56,13 @@
       <button id="open-book" data-book data-en="Flavour book" data-ko="맛 도감"></button>
       <button id="restart" hidden></button>
       <p id="best"></p>
+      <fieldset class="choice" data-setting="quality">
+        <legend data-en="Graphics" data-ko="그래픽"></legend>
+        <label><input type="radio" name="quality-title" value="auto" /><span data-en="Automatic" data-ko="자동"></span></label>
+        <label><input type="radio" name="quality-title" value="low" /><span data-en="Low" data-ko="낮음"></span></label>
+        <label><input type="radio" name="quality-title" value="medium" /><span data-en="Medium" data-ko="보통"></span></label>
+        <label><input type="radio" name="quality-title" value="high" /><span data-en="High" data-ko="높음"></span></label>
+      </fieldset>
       <dl class="keys for-keys">
         <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd data-en="Walk" data-ko="걷기"></dd></div>
         <div><dt><kbd data-en="Mouse" data-ko="마우스"></kbd></dt><dd data-en="Look around" data-ko="둘러보기"></dd></div>
@@ -75,10 +90,11 @@
       <label><span data-en="Volume" data-ko="전체 소리"></span><input id="volume" type="range" min="0" max="1" step="0.05" /></label>
       <label><span data-en="Store music" data-ko="매장 음악"></span><input id="music" type="range" min="0" max="1" step="0.05" /></label>
       <fieldset class="choice" data-setting="quality">
-        <legend data-en="Picture" data-ko="화질"></legend>
-        <label><input type="radio" name="quality" value="auto" /><span data-en="Automatic" data-ko="자동"></span></label>
-        <label><input type="radio" name="quality" value="high" /><span data-en="Sharpest" data-ko="선명하게"></span></label>
-        <label><input type="radio" name="quality" value="low" /><span data-en="Smoothest" data-ko="부드럽게"></span></label>
+        <legend data-en="Graphics" data-ko="그래픽"></legend>
+        <label><input type="radio" name="quality-pause" value="auto" /><span data-en="Automatic" data-ko="자동"></span></label>
+        <label><input type="radio" name="quality-pause" value="low" /><span data-en="Low" data-ko="낮음"></span></label>
+        <label><input type="radio" name="quality-pause" value="medium" /><span data-en="Medium" data-ko="보통"></span></label>
+        <label><input type="radio" name="quality-pause" value="high" /><span data-en="High" data-ko="높음"></span></label>
       </fieldset>
       <fieldset class="choice" data-setting="lang">
         <legend data-en="Language" data-ko="언어"></legend>

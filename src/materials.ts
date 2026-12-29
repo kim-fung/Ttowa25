@@ -7,7 +7,9 @@ export const CEILING = 2.78
 
 const manager = new THREE.LoadingManager()
 const load = new THREE.TextureLoader(manager)
-export const surfacesReady = new Promise<void>((done) => { manager.onLoad = done })
+export const surfacesReady = new Promise<void>((done, fail) => { manager.onLoad = done; manager.onError = fail })
+// World.load() reports this. Until it gets there, a failed download would count as unhandled.
+surfacesReady.catch(() => {})
 
 function surface(name: string, env: THREE.Texture, o: THREE.MeshStandardMaterialParameters = {}) {
   const map = (suffix: string, color = false) => {
