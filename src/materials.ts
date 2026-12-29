@@ -1,9 +1,9 @@
 import * as THREE from 'three'
-import { boxReflections, SignSheet } from './build'
+import { boxReflections, ignoreShopLight, SignSheet } from './build'
 import { environments, lottery, canvasTexture } from './paint'
-import { BACKBAR, BINS, COLLIDERS, COOLER, COUNTER, FREEZER, FRIDGE, GONDOLA_A, GONDOLA_B, STATION, WINDOW_BAR } from './layout'
+import { COLLIDERS, CUP_TABLE, WALLS, WINDOW_BAR } from './layout'
 
-export const CEILING = 2.9
+export const CEILING = 2.78
 
 const manager = new THREE.LoadingManager()
 const load = new THREE.TextureLoader(manager)
@@ -26,22 +26,29 @@ function floorTexture() {
     const rnd = lottery(4)
     const [sx, sz] = [w / 12, h / 9]
     for (let i = 0; i < 24; i++) for (let j = 0; j < 18; j++) {
-      const l = 88 + rnd() * 2.4
-      g.fillStyle = `hsl(${36 + rnd() * 8} 9% ${l}%)`
+      const l = 90 + rnd() * 1.6
+      g.fillStyle = `hsl(${38 + rnd() * 6} 14% ${l}%)`
       g.fillRect((i * w) / 24, (j * h) / 18, w / 24, h / 18)
     }
     for (let i = 0; i < 9000; i++) { g.fillStyle = `rgba(${rnd() < 0.5 ? '120,112,100' : '255,255,255'},${rnd() * 0.12})`; g.fillRect(rnd() * w, rnd() * h, 2, 2) }
-    g.strokeStyle = 'rgba(120,114,104,.55)'
-    g.lineWidth = 1.6
+    g.strokeStyle = 'rgba(134,126,112,.42)'
+    g.lineWidth = 1.3
     for (let i = 0; i <= 24; i++) { g.beginPath(); g.moveTo((i * w) / 24, 0); g.lineTo((i * w) / 24, h); g.stroke() }
     for (let j = 0; j <= 18; j++) { g.beginPath(); g.moveTo(0, (j * h) / 18); g.lineTo(w, (j * h) / 18); g.stroke() }
-    g.strokeStyle = 'rgba(70,64,56,.07)'
+    g.strokeStyle = 'rgba(70,64,56,.035)'
     for (let i = 0; i < 70; i++) { const x = rnd() * w, y = rnd() * h; g.lineWidth = 1 + rnd() * 3; g.beginPath(); g.arc(x, y, 30 + rnd() * 160, rnd() * 6, rnd() * 6 + 0.5); g.stroke() }
+    // Wear along the paths people actually walk
+    g.filter = 'blur(26px)'
+    g.fillStyle = 'rgba(112,98,78,.13)'
+    for (const z of [-3.25, -1.47, 0.27, 2.3]) g.fillRect(2.4 * sx, (z + 4.5 - 0.3) * sz, 7 * sx, 0.6 * sz)
+    g.fillRect(8.2 * sx, 0.8 * sz, 0.8 * sx, 7.6 * sz)
+    g.filter = 'none'
     g.fillStyle = 'rgba(38,32,26,.5)'
-    for (const [blur, grow, alpha] of [[34, 0.1, 0.55], [12, 0.02, 0.8]]) {
+    for (const [blur, grow, alpha] of [[26, 0.05, 0.4], [9, 0.01, 0.8]]) {
       g.filter = `blur(${blur}px)`
       g.globalAlpha = alpha
-      for (const r of [COOLER, FRIDGE, GONDOLA_A, GONDOLA_B, COUNTER, BACKBAR, STATION, BINS, FREEZER]) {
+      for (const r of COLLIDERS) {
+        if (WALLS.includes(r) || r === WINDOW_BAR || r === CUP_TABLE || r.z1 > 4.6 || r.z1 < -4 || Math.abs(r.x0) > 6) continue
         g.fillRect((r.x0 - grow + 6) * sx, (r.z0 - grow + 4.5) * sz, (r.x1 - r.x0 + grow * 2) * sx, (r.z1 - r.z0 + grow * 2) * sz)
       }
       g.globalAlpha = alpha * 0.4
@@ -68,7 +75,7 @@ export function makeMaterials(renderer: THREE.WebGLRenderer) {
     oak: surface('oak', env.inside),
     floor: new THREE.MeshStandardMaterial({ map: floorTexture(), roughness: 0.13, metalness: 0.14, envMap: env.inside, vertexColors: true }),
     glow: glow(),
-    signs: new SignSheet(),
+    signs: new SignSheet(2560),
     lit: new THREE.MeshBasicMaterial({ toneMapped: false }),
     print: new THREE.MeshStandardMaterial({ roughness: 0.45, envMap: env.inside }),
   }
@@ -98,6 +105,8 @@ export function makeMaterials(renderer: THREE.WebGLRenderer) {
   const road: [THREE.Vector3, THREE.Vector3, THREE.Vector3] = [new THREE.Vector3(-26, 0, 4.6), new THREE.Vector3(26, 12, 19.5), new THREE.Vector3(0.5, 1.2, 9.6)]
   for (const m of [inside.floor, glassIn]) boxReflections(m, ...store, m === glassIn)
   for (const m of [outside.asphalt, outside.pavement, glassOut]) boxReflections(m, ...road, m === glassOut)
+
+  ignoreShopLight(outside.matte, outside.gloss, outside.steel, outside.brick, outside.pavement, outside.asphalt, outside.print, glassIn, glassOut)
 
   return { env, inside, outside, glassIn, glassOut, storeCentre: store[2], roadCentre: road[2] }
 }

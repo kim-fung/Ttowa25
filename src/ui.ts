@@ -74,7 +74,6 @@ export class UI {
     if (screen === 'summary') $('summary').scrollTop = 0
   }
 
-  progress(done: number, total: number) { $<HTMLProgressElement>('progress').value = done / total }
 
   fail(reason: 'graphics' | 'files') {
     $('failed-note').innerHTML = reason === 'graphics'

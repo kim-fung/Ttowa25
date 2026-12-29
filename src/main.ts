@@ -37,7 +37,7 @@ async function boot() {
   const camera = new THREE.PerspectiveCamera(68, 1, 0.05, 120)
   const world = new World(renderer, camera, calm.matches)
   try {
-    await world.load((done, total) => ui.progress(done, total))
+    await world.load()
   } catch {
     ui.fail('files')
     return
@@ -79,6 +79,7 @@ async function boot() {
   const apply = () => {
     const { quality, sensitivity, volume, music } = ui.settings
     scale = quality === 'low' ? 0.7 : Math.min(devicePixelRatio, quality === 'high' ? 2 : 1.75)
+    world.setDetail(quality !== 'low')
     player.sensitivity = sensitivity
     sound.volume = volume
     sound.musicVolume = music
@@ -207,7 +208,7 @@ async function boot() {
     if (screen === 'playing') {
       watchSpeed(real)
       const friend = shift.find(shift.talk?.id)
-      if (friend) player.face(world.headOf(friend).setY(1.3), dt)
+      if (friend) player.face(world.headOf(friend).setY(1.32), dt)
       else player.update(dt)
       camera.updateMatrixWorld()
       if (Math.floor(player.walked / 0.72) !== stride) { stride = Math.floor(player.walked / 0.72); sound.play('step') }

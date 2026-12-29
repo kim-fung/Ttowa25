@@ -97,6 +97,10 @@ export class Builder {
     this.add(m, color, new THREE.CylinderGeometry(top, bottom, h, segments), x, y, z, o)
   }
 
+  ball(m: THREE.Material, color: string, r: number, x: number, y: number, z: number, segments = 10) {
+    this.add(m, color, new THREE.SphereGeometry(r, segments, Math.ceil(segments * 0.7)), x, y, z)
+  }
+
   lathe(m: THREE.Material, color: string, points: number[][], x: number, y: number, z: number, segments = 20, o?: Place) {
     this.add(m, color, new THREE.LatheGeometry(points.map(([r, h]) => new THREE.Vector2(r, h)), segments), x, y, z, o)
   }
@@ -109,10 +113,12 @@ export class Builder {
     this.add(m, color, geo, x, y, z, o)
   }
 
-  flush(parent: THREE.Object3D) {
+  flush(parent: THREE.Object3D, casts = false) {
     for (const [m, list] of this.parts) {
       const mesh = new THREE.Mesh(mergeGeometries(list), m)
       mesh.matrixAutoUpdate = false
+      mesh.receiveShadow = true
+      mesh.castShadow = casts
       parent.add(mesh)
       for (const g of list) g.dispose()
     }
@@ -159,6 +165,19 @@ export class SignSheet {
     this.row = Math.max(this.row, ph)
     this.texture.needsUpdate = true
     return geo
+  }
+}
+
+/** The shop's ceiling light has no walls to stop it, so anything outdoors has to ignore it. */
+export function ignoreShopLight(...materials: THREE.Material[]) {
+  const chunk = THREE.ShaderChunk.lights_fragment_begin.replace('( NUM_DIR_LIGHTS > 0 )', '0')
+  for (const m of materials) {
+    const [before, key] = [m.onBeforeCompile, m.customProgramCacheKey()]
+    m.onBeforeCompile = (shader, renderer) => {
+      before.call(m, shader, renderer)
+      shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', chunk)
+    }
+    m.customProgramCacheKey = () => `night${key}`
   }
 }
 

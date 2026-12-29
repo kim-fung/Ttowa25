@@ -3,7 +3,7 @@ export interface Text { en: string; ko: string }
 export const tx = (en: string, ko: string): Text => ({ en, ko })
 
 export type Pack = 'onigiri' | 'tray' | 'wedge' | 'milk' | 'can' | 'tallcan' | 'pet' | 'soju' | 'pouch' | 'cup' | 'carton' | 'bun' | 'flat'
-export type Fixture = 'cooler' | 'fridge' | 'gondolaA' | 'gondolaB'
+export type Fixture = 'cooler' | 'fridge' | 'library' | 'gondolaA' | 'gondolaB'
 export type Art = 'noodles' | 'chips' | 'corn' | 'gummy' | 'seaweed' | 'bread' | 'cake' | 'coffee' | 'barley' | 'hops' | 'none'
 
 /** Variants only change the packaging. Rules, price and stock are per product. */
@@ -41,10 +41,12 @@ export const PRODUCTS = [
     variants: [v('새벽이슬', 'Dawn dew', '#1f6b3a', '#eef6e4')] },
   { id: 'beer', name: 'Beer', ko: '맥주', price: 2800, pack: 'tallcan', art: 'hops', fixture: 'fridge', adult: true,
     variants: [v('한강라거', 'Hangang lager', '#d9dde0', '#1f4c8f'), v('골목에일', 'Alley ale', '#c9862b', '#2a1a0e')] },
-  { id: 'ramyeon', name: 'Ramyeon', ko: '라면', price: 1700, pack: 'pouch', art: 'noodles', fixture: 'gondolaA',
-    variants: [v('매운라면', 'Hot', '#c81f1f', '#ffd84d'), v('순한라면', 'Mild', '#e07a1f', '#fff1c9'), v('해물라면', 'Seafood', '#1d5fa8', '#ffe27a'), v('짜장라면', 'Jjajang', '#2a211d', '#f0c23c')] },
-  { id: 'cup', name: 'Cup noodles', ko: '컵라면', price: 1500, pack: 'cup', art: 'noodles', fixture: 'gondolaA',
-    variants: [v('김치사발', 'Kimchi bowl', '#d23a26', '#fff0d0'), v('우동컵', 'Udon cup', '#e9e2cf', '#1f4f8a'), v('불닭컵', 'Fire chicken', '#191513', '#ff5a2a')] },
+  { id: 'ramyeon', name: 'Ramyeon', ko: '라면', price: 1700, pack: 'pouch', art: 'noodles', fixture: 'library',
+    variants: [v('매운라면', 'Hot', '#c81f1f', '#ffd84d'), v('순한라면', 'Mild', '#e8801c', '#fff1c9'), v('해물라면', 'Seafood', '#1d5fa8', '#ffe27a'), v('짜장라면', 'Jjajang', '#2a211d', '#f0c23c'),
+      v('로제라면', 'Rosé', '#ee8fa6', '#fff4ee'), v('치즈라면', 'Cheese', '#f5c521', '#a3271a'), v('들깨라면', 'Perilla', '#5f8f3a', '#fff6d8'), v('사골라면', 'Beef bone', '#ece6d8', '#8a2a1c'),
+      v('카레라면', 'Curry', '#d99a12', '#4a1f08'), v('미역라면', 'Seaweed', '#1f7f78', '#fdf3cf'), v('불라면', 'Fire', '#17120f', '#ff4a2a'), v('마늘라면', 'Garlic', '#6b3f96', '#ffe9a8')] },
+  { id: 'cup', name: 'Cup noodles', ko: '컵라면', price: 1500, pack: 'cup', art: 'noodles', fixture: 'library',
+    variants: [v('김치사발', 'Kimchi bowl', '#d23a26', '#fff0d0'), v('우동컵', 'Udon cup', '#e9e2cf', '#1f4f8a'), v('불닭컵', 'Fire chicken', '#191513', '#ff5a2a'), v('새우탕', 'Shrimp cup', '#2f7fb8', '#fff3c4'), v('육개장컵', 'Beef cup', '#8f1d18', '#ffd98a'), v('크림컵', 'Cream cup', '#f0c9d0', '#8a2440')] },
   { id: 'choco', name: 'Choco cake', ko: '초코케이크', price: 1200, pack: 'carton', art: 'cake', fixture: 'gondolaA',
     variants: [v('초코케이크', 'Choco cake', '#a3202b', '#ffe9b8'), v('말차케이크', 'Matcha cake', '#3e6b34', '#fff3cf')] },
   { id: 'bread', name: 'Cream bread', ko: '크림빵', price: 1600, pack: 'bun', art: 'bread', fixture: 'gondolaA',
@@ -65,7 +67,6 @@ export const product = (id: ProductId): Product => BY_ID.get(id)!
 export const FRESH = PRODUCTS.filter((p) => 'fresh' in p).map((p) => p.id)
 
 export type Model = 'minjae' | 'park' | 'sora' | 'suit' | 'dress' | 'blazer' | 'knit' | 'tee'
-export const MODEL_SEX: Record<Model, 'm' | 'f'> = { minjae: 'm', park: 'm', sora: 'f', suit: 'm', dress: 'f', blazer: 'f', knit: 'f', tee: 'm' }
 
 export interface CustomerType {
   id: 'office' | 'neighbour' | 'student' | 'taxi'

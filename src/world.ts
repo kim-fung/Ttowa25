@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { Builder, boxReflections } from './build'
+import { Builder, boxReflections, ignoreShopLight } from './build'
 import { FRESH, PRODUCTS, WON, product, type Fixture, type Product, type ProductId } from './data'
 import type { Action, Customer, Shift } from './game'
 import { BREAKER, BURNERS, CAT, CRATES, DOOR, DROPOFF, FREEZER, PUDDLES, SEATS, SHELVES } from './layout'
@@ -12,6 +12,8 @@ import { buildStreet, type Street } from './street'
 
 const COOKED = ['ramyeon', 'cup']
 const TAG_ROWS = 8
+/** How much of the shop's light is even glow. The rest comes from the ceiling and casts shadows. */
+const GLOW = 0.64
 
 interface Guest { person: Person; meal: THREE.Group; fed: string }
 
@@ -52,10 +54,15 @@ export class World {
   private bowl!: THREE.Group
   private level = 1
   private lamps: { light: THREE.PointLight; power: number; inside: boolean }[] = []
+  private ceiling: THREE.DirectionalLight[] = []
   private traffic = { x: 60, wait: 14 }
 
   constructor(renderer: THREE.WebGLRenderer, camera: THREE.Camera, calm: boolean) {
     this.renderer = renderer
+    // Fixtures never move, so their shadows are drawn once and again only when shelves change.
+    renderer.shadowMap.enabled = true
+    renderer.shadowMap.type = THREE.VSMShadowMap
+    renderer.shadowMap.autoUpdate = false
     this.m = makeMaterials(renderer)
     this.cast = new Cast(this.m.env.inside)
     this.lights()
@@ -75,9 +82,9 @@ export class World {
     this.scene.add(camera)
   }
 
-  /** Loads the people, then photographs the finished store so shiny surfaces reflect the real room. */
-  async load(onProgress: (done: number, total: number) => void) {
-    await Promise.all([this.cast.load(onProgress), surfacesReady])
+  /** Photographs the finished store once its textures arrive, so shiny surfaces reflect the real room. */
+  async load() {
+    await surfacesReady
     this.capture()
   }
 
@@ -87,6 +94,7 @@ export class World {
     const showing = [glassIn, glassOut]
     for (const g of showing) g.visible = false
     this.stock.show(Object.fromEntries(PRODUCTS.map((p) => [p.id, 12])) as Record<ProductId, number>)
+    this.renderer.shadowMap.needsUpdate = true
     const store = pmrem.fromScene(this.scene, 0, 0.05, 90, { size: 512, position: storeCentre }).texture
     const road = pmrem.fromScene(this.scene, 0, 0.05, 90, { size: 512, position: roadCentre }).texture
     for (const g of showing) g.visible = true
@@ -107,6 +115,20 @@ export class World {
     lamp('#fff6ea', 11, 9, -2.8, 2.4, 6.1, true)
     lamp('#fff6ea', 11, 9, 3, 2.4, 6.1, true)
     lamp('#ffe0bb', 17, 14, 5.85, 5, 9.3, false)
+    // Two soft sheets of light from the ceiling tubes, one for each side of the shelves
+    for (const s of [-1, 1]) {
+      const light = new THREE.DirectionalLight('#fffaf0', 1)
+      light.position.set(s * 3.4, 7, s * 5.2)
+      light.castShadow = true
+      light.shadow.mapSize.set(2048, 2048)
+      light.shadow.radius = 6
+      light.shadow.blurSamples = 25
+      light.shadow.bias = -0.0012
+      light.shadow.normalBias = 0.02
+      Object.assign(light.shadow.camera, { left: -7, right: 7, top: 5.6, bottom: -5.6, near: 1, far: 17 })
+      this.scene.add(light, light.target)
+      this.ceiling.push(light)
+    }
     this.scene.add(new THREE.HemisphereLight('#8fa6d8', '#3c3f49', 0.75))
   }
 
@@ -139,7 +161,7 @@ export class World {
     this.tagTexture.anisotropy = 8
     const material = new THREE.MeshStandardMaterial({ map: this.tagTexture, roughness: 0.42, envMap: this.m.env.inside })
     this.m.inside.print.userData.tags = material
-    const place: Record<Fixture, [y: number, dz: number, max: number]> = { cooler: [2.13, -0.044, 1.15], fridge: [2.14, -0.014, 0.6], gondolaA: [1.63, -0.03, 1.02], gondolaB: [1.63, -0.03, 1.02] }
+    const place: Record<Fixture, [y: number, dz: number, max: number]> = { cooler: [2.13, -0.044, 1.15], fridge: [2.14, -0.014, 0.6], library: [2.262, 0.03, 0.92], gondolaA: [1.61, -0.03, 1.02], gondolaB: [1.61, -0.03, 1.02] }
     const b = new Builder()
     PRODUCTS.forEach((p: Product, i) => {
       const s = SHELVES[p.id as ProductId]
@@ -149,8 +171,10 @@ export class World {
       const uv = geo.attributes.uv
       const [col, row] = [i % 2, Math.floor(i / 2)]
       for (let k = 0; k < uv.count; k++) uv.setXY(k, (col + uv.getX(k)) / 2, 1 - (row + 1 - uv.getY(k)) / TAG_ROWS)
-      b.add(material, '#fff', geo, s.x, y, s.front + dz + 0.004)
-      this.target({ t: 'shelf', pid: p.id as ProductId }, s.width * 0.98, 1.95, 0.6, s.x, 1.05, s.front - 0.28)
+      const [nx, nz] = [Math.sin(s.turn), Math.cos(s.turn)]
+      b.add(material, '#fff', geo, s.x + nx * (dz + 0.004), y, s.z + nz * (dz + 0.004), { ry: s.turn })
+      const back = p.fixture.startsWith('gondola') ? 0.16 : 0.24
+      this.target({ t: 'shelf', pid: p.id as ProductId }, s.width * 0.98, 2.1, back * 2, s.x - nx * (back - 0.03), 1.1, s.z - nz * (back - 0.03)).rotation.y = s.turn
     })
     b.flush(this.scene)
     const map = canvasTexture(320, 96, (g, w, h) => {
@@ -161,7 +185,7 @@ export class World {
     })
     for (const pid of FRESH) {
       const tag = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.09), new THREE.MeshBasicMaterial({ map }))
-      tag.position.set(SHELVES[pid].x, 1.19, SHELVES[pid].front + 0.03)
+      tag.position.set(SHELVES[pid].x, 1.19, SHELVES[pid].z + 0.03)
       this.scene.add(tag)
       this.expired[pid] = tag
     }
@@ -240,7 +264,7 @@ export class World {
         pot.add(s)
         return s
       }))
-      this.spills.push(this.splash(-5.52, 1.024, z, 0.2, 60 + i, new THREE.MeshStandardMaterial({ color: '#b8421a', roughness: 0.12, envMap: this.m.env.inside })))
+      this.spills.push(this.splash(-5.52, 1.024, z, 0.2, 60 + i, new THREE.MeshStandardMaterial({ color: '#7d2410', roughness: 0.16, envMap: this.m.env.inside, envMapIntensity: 0.6 })))
       this.target({ t: 'burner', i }, 0.8, 0.5, 0.8, -5.6, 1.15, z)
     })
     this.waterLevel = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.44, 0.07), new THREE.MeshBasicMaterial({ color: '#63bdea' }))
@@ -374,11 +398,19 @@ export class World {
 
   headOf(c: Customer): THREE.Vector3 {
     const sitting = c.phase === 'eating' && !c.moving
-    return new THREE.Vector3(c.x, sitting ? 1.62 : 1.96, c.z)
+    return new THREE.Vector3(c.x, sitting && SEATS[c.seat]?.outside ? 1.7 : 1.86, c.z)
+  }
+
+  /** Turning shadows off is the biggest saving on a slow computer. */
+  setDetail(high: boolean) {
+    if (this.ceiling[0].castShadow === high) return
+    for (const l of this.ceiling) l.castShadow = high
+    this.renderer.shadowMap.needsUpdate = true
   }
 
   sync(s: Shift, player: { x: number; z: number }, t: number, dt: number) {
     this.stock.show(s.stock)
+    if (this.stock.changed) { this.stock.changed = false; this.renderer.shadowMap.needsUpdate = true }
     this.drawTags(s)
     this.light(s, dt)
     this.syncGuests(s, player, dt)
@@ -434,9 +466,11 @@ export class World {
     if (Math.abs(goal - this.level) < 0.004) this.level = goal
     const k = this.level * flicker
     const { inside, outside, glassIn } = this.m
-    for (const m of [inside.matte, inside.gloss, inside.steel, inside.oak, inside.floor, inside.print, inside.print.userData.tags, glassIn] as THREE.MeshStandardMaterial[]) m.envMapIntensity = k
+    for (const m of [inside.matte, inside.gloss, inside.steel, inside.oak, inside.floor, inside.print, inside.print.userData.tags, glassIn] as THREE.MeshStandardMaterial[]) m.envMapIntensity = k * GLOW
+    inside.floor.envMapIntensity = glassIn.envMapIntensity = k
+    for (const l of this.ceiling) l.intensity = 1.85 * k
     for (const m of this.handMaterials) m.envMapIntensity = 0.12 + 0.6 * k
-    this.stock.setLight(k)
+    this.stock.setLight(k * GLOW)
     this.cast.setLight(0.12 + 0.88 * k)
     inside.glow.color.setScalar(k)
     inside.lit.color.setScalar(k)
@@ -488,9 +522,10 @@ export class World {
       const swivel = talking && sitting && !SEATS[c.seat].outside ? THREE.MathUtils.clamp(wrap(Math.atan2(dx, dz) - c.heading), -2, 2) * 0.85 : 0
       person.group.rotation.y += wrap(c.heading + swivel - person.group.rotation.y) * Math.min(1, dt * (swivel ? 4 : 9))
       person.play(this.motion(c, talking), c.moving ? c.type.speed / 1.3 : 1)
+      person.feel(c.mood, !!c.speech || (talking && s.talk?.stage !== 'replies'))
       const angle = wrap(Math.atan2(dx, dz) - person.group.rotation.y)
       const attentive = !c.moving && Math.hypot(dx, dz) < 3.2 && Math.abs(angle) < 1.7 && (c.phase === 'till' || c.phase === 'eating' || !!c.speech)
-      person.update(dt, sitting ? (SEATS[c.seat]?.outside ? 0 : 0.18) : 0, attentive ? angle : 0, THREE.MathUtils.clamp((8.5 - c.z) / 4.5, 0.42, 1))
+      person.update(dt, sitting ? (SEATS[c.seat]?.outside ? 0.02 : 0.19) : 0, attentive ? angle : 0, THREE.MathUtils.clamp((8.5 - c.z) / 4.5, 0.42, 1))
       meal.visible = sitting
       if (sitting && g.fed !== String(c.seat)) {
         g.fed = String(c.seat)
@@ -575,6 +610,7 @@ export class World {
     const card = new THREE.MeshStandardMaterial({ color: '#c39a6b', roughness: 0.85, envMap: env })
     const front = new THREE.MeshStandardMaterial({ map: canvasTexture(384, 244, cartonFace(product(s.held.pid))), roughness: 0.85, envMap: env })
     const box = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.3, 0.34), [card, card, front, card, front, card])
+    ignoreShopLight(card, front)
     this.handMaterials = [card, front]
     this.hand.add(box)
   }

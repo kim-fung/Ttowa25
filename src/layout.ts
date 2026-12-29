@@ -11,8 +11,17 @@ export const BOUNDS = rect(-8, 8, -8, 10)
 
 export const COOLER = rect(-3.2, 3.2, -4.5, -3.8)
 export const FRIDGE = rect(3.4, 6, -4.5, -3.8)
-export const GONDOLA_A = rect(-3.4, 1.8, -1.45, -0.65)
-export const GONDOLA_B = rect(-3.4, 1.2, 1.1, 1.9)
+/** The ramyeon wall faces the aisles from the left side of the store. */
+export const LIBRARY = rect(-6, -5.64, -4.42, -1.5)
+export const GONDOLA_A = rect(-3.4, 1.5, -2.7, -2)
+export const GONDOLA_B = rect(-3.4, 1.5, -0.95, -0.25)
+export const GONDOLA_C = rect(-3.4, 1.5, 0.8, 1.5)
+/** Promotional shelves on the till end of each aisle. */
+export const ENDS = [GONDOLA_A, GONDOLA_B, GONDOLA_C].map((g) => rect(1.5, 1.86, g.z0 + 0.02, g.z1 - 0.02))
+export const WALL_RACK = rect(5.66, 6, -2.7, -0.7)
+export const CUP_TABLE = rect(-4.02, -3.44, -0.89, -0.31)
+export const BASKETS = rect(3.25, 3.75, -0.95, -0.48)
+export const WATER_STACK = rect(4.3, 5.3, 3.95, 4.5)
 export const COUNTER = rect(3.2, 4, -0.4, 4.5)
 export const BACKBAR = rect(5.6, 6, 0, 4)
 export const STATION = rect(-6, -5.3, -1.4, 1.6)
@@ -37,44 +46,55 @@ export const WALLS: Rect[] = [
 
 export const COLLIDERS: Rect[] = [
   ...WALLS,
-  COOLER, FRIDGE, GONDOLA_A, GONDOLA_B, COUNTER, BACKBAR, STATION, BINS, WINDOW_BAR, FREEZER, RACK, PALLET, POLE, ...TABLES,
+  COOLER, FRIDGE, LIBRARY, GONDOLA_A, GONDOLA_B, GONDOLA_C, ...ENDS, WALL_RACK, CUP_TABLE, BASKETS, WATER_STACK,
+  COUNTER, BACKBAR, STATION, BINS, WINDOW_BAR, FREEZER, RACK, PALLET, POLE, ...TABLES,
   rect(-8, -6.2, -8, 4.6),
   rect(6.2, 8, -8, 4.6),
   rect(0.2, 6.2, -8, -4.7),
 ]
 
-export const FIXTURES: Record<Fixture, { rect: Rect; width: number }> = {
-  cooler: { rect: COOLER, width: 1.6 },
-  fridge: { rect: FRIDGE, width: 0.65 },
-  gondolaA: { rect: GONDOLA_A, width: 1.3 },
-  gondolaB: { rect: GONDOLA_B, width: 1.15 },
+/** `from` is where the first product starts, measured from the shopper's left. The rest of a unit holds everyday goods. */
+export const FIXTURES: Record<Fixture, { rect: Rect; widths: number[]; from: number }> = {
+  cooler: { rect: COOLER, widths: [1.6, 1.6, 1.6, 1.6], from: 0 },
+  fridge: { rect: FRIDGE, widths: [0.65, 0.65, 0.65, 0.65], from: 0 },
+  library: { rect: LIBRARY, widths: [1.752, 1.168], from: 0 },
+  gondolaA: { rect: GONDOLA_A, widths: [1.22, 1.22], from: 2.46 },
+  gondolaB: { rect: GONDOLA_B, widths: [1.225, 1.225, 1.225, 1.225], from: 0 },
 }
 
 const FACE = { street: 0, till: Math.PI / 2, back: Math.PI, left: -Math.PI / 2 }
 
+/** `x` and `z` mark the middle of a section's front edge, and `turn` is the way it faces. */
+export interface Section { fixture: Fixture; x: number; z: number; turn: number; width: number; stand: Spot }
+
 export const SHELVES = Object.fromEntries(
   (Object.keys(FIXTURES) as Fixture[]).flatMap((fixture) =>
-    PRODUCTS.filter((p) => p.fixture === fixture).map((p, i) => {
-      const { rect: base, width } = FIXTURES[fixture]
-      const x = base.x0 + width * (i + 0.5)
-      return [p.id, { fixture, x, width, front: base.z1, stand: { x: Math.min(x, 5.7), z: base.z1 + 0.6, face: FACE.back } }]
+    PRODUCTS.filter((p) => p.fixture === fixture).map((p, i): [string, Section] => {
+      const { rect: r, widths, from } = FIXTURES[fixture]
+      const along = from + widths.slice(0, i).reduce((a, b) => a + b, 0) + widths[i] / 2
+      if (fixture === 'library') {
+        const z = r.z1 - along
+        return [p.id, { fixture, x: r.x1, z, turn: FACE.till, width: widths[i], stand: { x: r.x1 + 0.6, z, face: FACE.left } }]
+      }
+      const x = r.x0 + along
+      return [p.id, { fixture, x, z: r.z1, turn: FACE.street, width: widths[i], stand: { x: Math.min(x, 5.4), z: r.z1 + 0.55, face: FACE.back } }]
     }),
   ),
-) as Record<ProductId, { fixture: Fixture; x: number; width: number; front: number; stand: Spot }>
+) as Record<ProductId, Section>
 
 export const QUEUE: Spot[] = [
   { x: 2.5, z: 1.6, face: FACE.till },
   { x: 2.5, z: 0.7, face: FACE.street },
   { x: 2.5, z: -0.2, face: FACE.street },
-  { x: 1.6, z: 0.2, face: FACE.till },
-  { x: 0.7, z: 0.2, face: FACE.till },
+  { x: 2.5, z: -1.1, face: FACE.street },
+  { x: 2.5, z: -2, face: FACE.street },
 ]
 
 export const BURNERS: Spot[] = [
   { x: -4.8, z: -0.8, face: FACE.left },
   { x: -4.8, z: 1, face: FACE.left },
 ]
-export const COOK_WAIT: Spot = { x: -3.9, z: 0.1, face: FACE.left }
+export const COOK_WAIT: Spot = { x: -4, z: 0.2, face: FACE.left }
 
 export const SEATS: (Spot & { outside: boolean })[] = [
   { x: -4.6, z: 3.65, face: FACE.street, outside: false },
