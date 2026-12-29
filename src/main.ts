@@ -7,6 +7,7 @@ import './style.css'
 import { SNOW_SONG, Sound } from './audio'
 import { CASH_KEYS } from './data'
 import { Shift, type Action, type Prompt } from './game'
+import { HANDHELD } from './paint'
 import { Player } from './player'
 import { afterShift, arrange, buy, loadSave, newSave, perks, storeSave } from './save'
 import { Touch, type Point } from './touch'
@@ -15,6 +16,8 @@ import { World } from './world'
 
 const REACH = 2.5
 const REPEAT_SECONDS = 0.16
+/** Fast screens skip frames to stay near 60 a second. At this gap 60, 75 and 90 Hz screens still show every one. */
+const FRAME_GAP = 10.5
 const TILL = new THREE.Vector3(3.6, 1.6, 1.6)
 const ui = new UI()
 
@@ -63,7 +66,11 @@ async function boot() {
   let stride = 0
 
   /* Picture quality. Automatic mode trades sharpness for a steady frame rate. */
-  let scale = Math.min(devicePixelRatio, 1.75)
+  const sharpest = Math.min(devicePixelRatio, HANDHELD ? 1.5 : 1.75)
+  let scale = sharpest
+  let picture = ''
+  /** Frames still to draw behind a menu, where nothing moves. */
+  let stale = 0
   let frames = 0
   let elapsed = 0
   /** Upright phones get a taller view, so the store stays as wide as it is on a desk. */
@@ -77,6 +84,7 @@ async function boot() {
     renderer.setPixelRatio(scale)
     renderer.setSize(innerWidth, innerHeight, false)
     fitView()
+    stale = 2
   }
   const watchSpeed = (dt: number) => {
     if (ui.settings.quality !== 'auto') return
@@ -84,19 +92,23 @@ async function boot() {
     if ((elapsed += dt) < 1.5) return
     const fps = frames / elapsed
     frames = elapsed = 0
-    const next = fps < 45 ? Math.max(0.6, scale * 0.85) : fps > 57 ? Math.min(devicePixelRatio, 1.75, scale * 1.08) : scale
+    // Drawing time follows the number of pixels, so one step usually lands close to the right sharpness
+    const next = fps < 45 ? Math.max(0.6, scale * Math.max(0.6, Math.sqrt(fps / 55))) : fps > 57 ? Math.min(sharpest, scale * 1.08) : scale
     if (Math.abs(next - scale) > 0.02) { scale = next; resize() }
     // Still slow at the lowest sharpness, so shadows go too
     else if (fps < 28 && scale <= 0.61) world.setDetail(false)
   }
   const apply = () => {
     const { quality, sensitivity, volume, music } = ui.settings
-    scale = quality === 'low' ? 0.7 : Math.min(devicePixelRatio, quality === 'high' ? 2 : 1.75)
-    world.setDetail(quality !== 'low')
+    if (quality !== picture) {
+      picture = quality
+      scale = quality === 'low' ? 0.7 : quality === 'high' ? Math.min(devicePixelRatio, 2) : HANDHELD ? Math.min(devicePixelRatio, 1.2) : sharpest
+      world.setDetail(quality !== 'low')
+      resize()
+    }
     player.sensitivity = sensitivity
     sound.volume = volume
     sound.musicVolume = music
-    resize()
   }
   ui.onSettings = apply
 
@@ -104,6 +116,7 @@ async function boot() {
     screen = next
     using = false
     progress = 0
+    stale = 2
     ui.show(next)
   }
   /** Starts sound and takes over the mouse. Phones go full screen where they can. */
@@ -159,6 +172,7 @@ async function boot() {
 
   player.onUnlock = pause
   addEventListener('resize', resize)
+  canvas.addEventListener('webglcontextrestored', () => { stale = 2 })
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause() })
   document.getElementById('start')!.addEventListener('click', start)
   document.getElementById('again')!.addEventListener('click', start)
@@ -178,6 +192,7 @@ async function boot() {
     storeSave(save)
     ui.shop(save)
     world.dress(save.shown, shift)
+    stale = 2
     document.getElementById('again')!.focus({ preventScroll: true })
   }
   ui.onArrange = (id) => {
@@ -185,6 +200,7 @@ async function boot() {
     storeSave(save)
     ui.shop(save)
     world.dress(save.shown, shift)
+    stale = 2
     document.querySelector<HTMLElement>(`[data-show="${id}"]`)?.focus({ preventScroll: true })
   }
   for (const el of document.querySelectorAll('[data-book]')) el.addEventListener('click', openBook)
@@ -301,7 +317,10 @@ async function boot() {
   }
 
   const timer = new THREE.Timer()
+  let drawn = 0
   renderer.setAnimationLoop((now) => {
+    if (now - drawn < FRAME_GAP) return
+    drawn = now
     timer.update(now)
     const real = timer.getDelta()
     const dt = Math.min(real, 0.1)
@@ -340,8 +359,10 @@ async function boot() {
       camera.position.set(-4.4 + drift, 1.75, 13.4)
       camera.lookAt(-3.4 + drift * 0.4, 2.35, 4)
     }
+    const still = ['pause', 'summary', 'book'].includes(screen)
+    if (still && stale-- <= 0) return
     const { x, z } = screen === 'title' ? { x: 99, z: 99 } : camera.position
-    world.sync(shift, { x, z, walked: player.walked }, t, ['pause', 'summary', 'book'].includes(screen) ? 0 : dt, doing)
+    world.sync(shift, { x, z, walked: player.walked }, t, still ? 0 : dt, doing)
     renderer.render(world.scene, camera)
   })
 

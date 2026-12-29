@@ -88,10 +88,10 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
     text(g, ko, pw * 0.03, ph * 0.52, ph * 0.62, PALETTE.deep, { align: 'left', max: pw * 0.5 })
     text(g, en, pw * 0.97, ph * 0.56, ph * 0.38, '#27406e', { align: 'right', max: pw * 0.44 })
   }]
-  sign(lit, ...banner('신선식품', 'Fresh food', 1.9), 0, 2.55, -4.355)
-  sign(lit, ...banner('음료 · 주류', 'Drinks', 1.7), 4.6, 2.55, -4.355)
-  sign(lit, ...banner('라면 도서관', 'Ramyeon Library', 2.9), -5.855, 2.55, (LIBRARY.z0 + LIBRARY.z1) / 2, Math.PI / 2)
-  sign(lit, ...banner('또와25', 'Come again', 1.7), 5.855, 2.55, 2, -Math.PI / 2)
+  sign(lit, ...banner('신선식품', 'Fresh food', 1.9), 0, 2.55, -4.345)
+  sign(lit, ...banner('음료 · 주류', 'Drinks', 1.7), 4.6, 2.55, -4.345)
+  sign(lit, ...banner('라면 도서관', 'Ramyeon Library', 2.9), -5.845, 2.55, (LIBRARY.z0 + LIBRARY.z1) / 2, Math.PI / 2)
+  sign(lit, ...banner('또와25', 'Come again', 1.7), 5.845, 2.55, 2, -Math.PI / 2)
 
   /* Ceiling: panels, long bare tubes, air conditioning and a camera */
   b.box(glow, '#d3d2cc', 12.4, 0.12, 9.3, 0, CEILING + 0.06, 0)

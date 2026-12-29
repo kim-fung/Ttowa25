@@ -15,11 +15,23 @@ export const PEN = '"Nanum Pen Script", "Do Hyeon", cursive'
 
 export type Draw = (g: CanvasRenderingContext2D, w: number, h: number) => void
 
+/** Phones and tablets have little graphics memory to spare, so their largest pictures are half size. */
+export const HANDHELD = matchMedia('(hover: none) and (pointer: coarse)').matches
+const LARGE = 300_000
+
 export function canvasTexture(w: number, h: number, draw: Draw): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas')
+  let canvas = document.createElement('canvas')
   canvas.width = w
   canvas.height = h
   draw(canvas.getContext('2d')!, w, h)
+  if (HANDHELD && w * h > LARGE) {
+    const full = canvas
+    canvas = document.createElement('canvas')
+    canvas.width = w / 2
+    canvas.height = h / 2
+    canvas.getContext('2d')!.drawImage(full, 0, 0, w / 2, h / 2)
+    full.width = full.height = 0
+  }
   const t = new THREE.CanvasTexture(canvas)
   t.colorSpace = THREE.SRGBColorSpace
   t.anisotropy = 8

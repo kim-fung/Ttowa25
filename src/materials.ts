@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { boxReflections, ignoreShopLight, SignSheet, wear } from './build'
+import { boxReflections, ignoreShopLight, SignSheet, softenLamps, wear } from './build'
 import { PEN, environments, lottery, canvasTexture, text, wearNoise } from './paint'
 import { COLLIDERS, CORNER, CUP_TABLE, WALLS, WINDOW_BAR } from './layout'
 
@@ -222,6 +222,7 @@ export function makeMaterials(renderer: THREE.WebGLRenderer) {
   for (const m of [outside.asphalt, outside.pavement, glassOut]) boxReflections(m, ...road, m === glassOut)
 
   ignoreShopLight(outside.matte, outside.gloss, outside.steel, outside.brick, outside.pavement, outside.asphalt, outside.print, glassIn, glassOut)
+  softenLamps(inside.matte, inside.gloss, inside.oak, inside.floor, inside.print, inside.paper, inside.tiles)
 
   return { env, inside, outside, glassIn, glassOut, storeCentre: store[2], roadCentre: road[2] }
 }

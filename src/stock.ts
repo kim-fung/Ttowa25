@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { LOCKED, PRODUCTS, RULES, type Art, type Fixture, type Pack, type Product, type ProductId, type Variant } from './data'
+import { softenLamps } from './build'
 import { BACKBAR, CUBBIES, CUBBY, ENDS, GONDOLA_A, GONDOLA_B, GONDOLA_C, SHELVES, WALL_RACK, type Cubby } from './layout'
 import { packModel, type PackModel } from './packs'
 import { lottery } from './paint'
@@ -165,6 +166,7 @@ export class Stock {
       })
     })
     this.decorate(parent, env)
+    softenLamps(...new Set(this.materials))
   }
 
   private slots(pid: ProductId, models: PackModel[], seed: number): Slot[] {

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { Builder, boxReflections, ignoreShopLight } from './build'
+import { Builder, boxReflections, ignoreShopLight, softenLamps } from './build'
 import { Counter } from './counter'
 import { FRESH, PRODUCTS, WON, isNoodle, product, type DecorId, type Fixture, type Product, type ProductId } from './data'
 import { CAT_HOME, Decor } from './decor'
@@ -7,7 +7,7 @@ import type { Action, Customer, Effect, Shift } from './game'
 import { Hands, type Pose } from './hands'
 import { BREAKER, BURNERS, CAT, CRATES, CUBBIES, CUBBY, DOOR, DROPOFF, PUDDLES, SEATS, SHELVES } from './layout'
 import { makeMaterials, surfacesReady, type Materials } from './materials'
-import { PALETTE, canvasTexture, lottery, text } from './paint'
+import { HANDHELD, PALETTE, canvasTexture, lottery, text } from './paint'
 import { Cast, type Motion, type Person } from './people'
 import { Stock } from './stock'
 import { CRATE, buildStore, carton, cartonFace, crateSpot } from './store'
@@ -130,8 +130,8 @@ export class World {
       const light = new THREE.DirectionalLight('#fffaf0', 1)
       light.position.set(s * 3.4, 7, s * 5.2)
       light.castShadow = true
-      light.shadow.mapSize.set(2048, 2048)
-      light.shadow.radius = 6
+      light.shadow.mapSize.setScalar(HANDHELD ? 1024 : 2048)
+      light.shadow.radius = HANDHELD ? 3 : 6
       light.shadow.blurSamples = 25
       light.shadow.bias = -0.0012
       light.shadow.normalBias = 0.02
@@ -170,6 +170,7 @@ export class World {
     this.tagTexture.colorSpace = THREE.SRGBColorSpace
     this.tagTexture.anisotropy = 8
     const material = new THREE.MeshStandardMaterial({ map: this.tagTexture, roughness: 0.42, envMap: this.m.env.inside })
+    softenLamps(material)
     this.m.inside.print.userData.tags = material
     const place: Record<Fixture, [y: number, dz: number, max: number]> = { cooler: [2.13, -0.044, 1.15], fridge: [2.14, -0.014, 0.6], library: [2.262, 0.03, 0.92], gondolaA: [1.61, -0.03, 1.02], gondolaB: [1.61, -0.03, 1.02], gondolaC: [1.61, -0.03, 1.02] }
     const b = new Builder()

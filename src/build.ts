@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { Rect } from './layout'
-import type { Draw } from './paint'
+import { HANDHELD, type Draw } from './paint'
 
 export interface Place { rx?: number; ry?: number; rz?: number; /** Brightness by local position, for soft contact shading. */ shade?: (x: number, y: number, z: number) => number }
 
@@ -138,8 +138,10 @@ export class SignSheet {
   constructor(size = 2048) {
     this.size = size
     const canvas = document.createElement('canvas')
-    canvas.width = canvas.height = size
+    const share = HANDHELD ? 0.5 : 1
+    canvas.width = canvas.height = size * share
     this.g = canvas.getContext('2d')!
+    this.g.scale(share, share)
     this.texture = new THREE.CanvasTexture(canvas)
     this.texture.colorSpace = THREE.SRGBColorSpace
     this.texture.anisotropy = 8
@@ -191,15 +193,24 @@ export function wear(m: THREE.MeshStandardMaterial, noise: THREE.Texture, amount
 }
 
 /** The shop's ceiling light has no walls to stop it, so anything outdoors has to ignore it. */
-export function ignoreShopLight(...materials: THREE.Material[]) {
-  const chunk = THREE.ShaderChunk.lights_fragment_begin.replace('( NUM_DIR_LIGHTS > 0 )', '0')
+export function ignoreShopLight(...materials: THREE.Material[]) { relight('night', '( NUM_DIR_LIGHTS > 0 )', '0', materials) }
+
+/** Indoors the lamps out front only need to brighten things. Working out their highlights is slow and hardly shows. */
+export function softenLamps(...materials: THREE.Material[]) {
+  relight('indoors', 'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );',
+    'if ( directLight.visible ) reflectedLight.directDiffuse += saturate( dot( geometryNormal, directLight.direction ) ) * directLight.color * BRDF_Lambert( material.diffuseContribution );', materials)
+}
+
+/** Swaps the first match in three's lighting code. Point lamps come first there. */
+function relight(name: string, from: string, to: string, materials: THREE.Material[]) {
+  const chunk = THREE.ShaderChunk.lights_fragment_begin.replace(from, to)
   for (const m of materials) {
     const [before, key] = [m.onBeforeCompile, m.customProgramCacheKey()]
     m.onBeforeCompile = (shader, renderer) => {
       before.call(m, shader, renderer)
       shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', chunk)
     }
-    m.customProgramCacheKey = () => `night${key}`
+    m.customProgramCacheKey = () => `${name}${key}`
   }
 }
 
