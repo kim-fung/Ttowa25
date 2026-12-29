@@ -49,7 +49,8 @@ function label(p: Product, w: number, h: number): THREE.CanvasTexture {
       g.fill()
       g.fillRect(0, 0, w, h * 0.05)
       g.fillRect(0, h * 0.95, w, h * 0.05)
-      text(g, p.ko, w / 2, h * 0.23, w * 0.3, p.accent, w * 0.86)
+      text(g, p.ko, w / 2, h * 0.17, w * 0.27, p.accent, w * 0.86)
+      text(g, p.name, w / 2, h * 0.32, w * 0.15, p.accent, w * 0.86)
       g.strokeStyle = p.color
       g.lineWidth = w * 0.045
       for (let i = -1; i <= 1; i++) {
@@ -59,10 +60,12 @@ function label(p: Product, w: number, h: number): THREE.CanvasTexture {
       }
     } else if (p.shape === 'box') {
       g.fillRect(0, h * 0.62, w, h * 0.38)
-      text(g, p.ko, w / 2, h * 0.34, h * 0.36, p.accent, w * 0.88)
+      text(g, p.ko, w / 2, h * 0.33, h * 0.4, p.accent, w * 0.88)
+      text(g, p.name, w / 2, h * 0.82, h * 0.28, p.color, w * 0.88)
     } else {
       g.fillRect(0, h * 0.34, w, h * 0.34)
-      text(g, p.ko, w / 2, h * 0.52, h * 0.24, p.color, w * 0.27)
+      text(g, p.ko, w / 2, h * 0.45, h * 0.19, p.color, w * 0.22)
+      text(g, p.name, w / 2, h * 0.6, h * 0.12, p.color, w * 0.22)
     }
   })
 }

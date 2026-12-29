@@ -1,4 +1,4 @@
-import { CUSTOMERS, PRODUCTS, RULES, WON, product, type CustomerType, type ProductId } from './data'
+import { CUSTOMERS, PRODUCTS, RULES, WON, product, tx, type CustomerType, type ProductId, type Text } from './data'
 import { BURNERS, COOK_WAIT, QUEUE, SEATS, SEAT_WAIT, SHELVES, STREET, findPath, type Point, type Spot } from './layout'
 
 export type Phase =
@@ -30,7 +30,7 @@ export interface Customer {
   seat: number
   stays: boolean
   served: boolean
-  speech: string
+  speech: Text | null
   speechTime: number
 }
 
@@ -45,13 +45,13 @@ export type Action =
   | { t: 'seat'; i: number }
 
 /** `hold` is seconds the key must be held. `repeat` keeps firing while held. */
-export interface Prompt { text: string; hold?: number; repeat?: boolean; disabled?: boolean }
+export interface Prompt { text: Text; hold?: number; repeat?: boolean; disabled?: boolean }
 
 export type GameEvent =
   | { t: 'sound'; name: 'door' | 'scan' | 'pay' | 'error' | 'stock' | 'lift' | 'wipe' | 'water' | 'sizzle' | 'chat' }
-  | { t: 'toast'; text: string; tone: 'good' | 'bad' | 'info' }
+  | { t: 'toast'; text: Text; tone: 'good' | 'bad' | 'info' }
 
-export interface Alert { text: string; urgent: boolean }
+export interface Alert { text: Text; urgent: boolean }
 
 export class Shift {
   time = 0
@@ -128,7 +128,7 @@ export class Shift {
     const c = this.atTill
     if (!c || !this.awaitingChange) return
     if (this.change === this.changeDue) return this.completeSale(c)
-    this.say(c, this.change > this.changeDue ? "That's too much. Count again?" : "I think I'm short some change.")
+    this.say(c, this.change > this.changeDue ? tx("That's too much. Count again?", '거스름돈이 더 많은데요? 다시 세어 보세요.') : tx("I think I'm short some change.", '거스름돈이 모자란 것 같아요.'))
     c.mood -= 8
     this.change = 0
     this.sound('error')
@@ -138,40 +138,43 @@ export class Shift {
     switch (a.t) {
       case 'item': {
         const item = this.atTill?.basket[a.i]
-        return item && !item.scanned ? { text: `Scan ${product(item.pid).name}` } : null
+        if (!item || item.scanned) return null
+        const p = product(item.pid)
+        return { text: tx(`Scan ${p.name}`, `${p.ko} 스캔하기`) }
       }
       case 'cust': {
         const c = this.customers.find((c) => c.id === a.id)
         if (!c) return null
         if (c.phase === 'till' && !c.reminded) {
           const pid = this.missedDeal(c)
-          if (pid && this.stock[pid] > 0) return { text: `Tell them ${product(pid).name} is 1+1` }
+          if (pid && this.stock[pid] > 0) return { text: tx(`Tell them ${product(pid).name} is 1+1`, `${product(pid).ko} 1+1 행사라고 알려 주기`) }
         }
-        return c.phase === 'eating' && !c.moving && !c.chatted ? { text: `Chat with the ${c.type.label.toLowerCase()}` } : null
+        return c.phase === 'eating' && !c.moving && !c.chatted ? { text: tx(`Chat with the ${c.type.label.en.toLowerCase()}`, `${c.type.label.ko}과 이야기하기`) } : null
       }
       case 'card':
         if (!this.atTill) return null
-        if (!this.allScanned) return { text: 'Scan every item first', disabled: true }
-        return this.atTill.pay === 'card' ? { text: 'Take card payment' } : { text: 'Paying cash: count change with 1–4', disabled: true }
+        if (!this.allScanned) return { text: tx('Scan every item first', '먼저 상품을 모두 스캔하세요'), disabled: true }
+        return this.atTill.pay === 'card' ? { text: tx('Take card payment', '카드 결제하기') } : { text: tx('Paying cash: count change with 1–4', '현금 결제: 1–4 키로 거스름돈 세기'), disabled: true }
       case 'shelf': {
         const p = product(a.pid)
         const n = this.stock[a.pid]
         if (this.held?.pid === a.pid) {
-          return n >= RULES.shelfCapacity ? { text: `${p.name} shelf is full`, disabled: true } : { text: `Stock ${p.name} (${n}/${RULES.shelfCapacity})`, repeat: true }
+          return n >= RULES.shelfCapacity ? { text: tx(`${p.name} shelf is full`, `${p.ko} 진열대가 가득 찼어요`), disabled: true } : { text: tx(`Stock ${p.name} (${n}/${RULES.shelfCapacity})`, `${p.ko} 채우기 (${n}/${RULES.shelfCapacity})`), repeat: true }
         }
-        return { text: `${p.name}: ${n} left${this.held ? '' : '. Boxes are in the storeroom'}`, disabled: true }
+        return { text: tx(`${p.name}: ${n} left${this.held ? '' : '. Boxes are in the storeroom'}`, `${p.ko}: ${n}개 남음${this.held ? '' : '. 상자는 창고에 있어요'}`), disabled: true }
       }
       case 'crate': {
         const p = product(a.pid)
-        if (this.held?.pid === a.pid) return { text: `Put ${p.name} box back` }
-        return { text: `${this.held ? 'Swap for' : 'Take'} ${p.name} box (${WON(this.boxCost(a.pid, RULES.boxSize))})` }
+        if (this.held?.pid === a.pid) return { text: tx(`Put ${p.name} box back`, `${p.ko} 상자 돌려놓기`) }
+        const cost = WON(this.boxCost(a.pid, RULES.boxSize))
+        return { text: tx(`${this.held ? 'Swap for' : 'Take'} ${p.name} box (${cost})`, `${p.ko} 상자${this.held ? '로 바꾸기' : ' 들기'} (${cost})`) }
       }
       case 'water':
-        return this.water < RULES.waterMax ? { text: `Refill cooker water (${this.water}/${RULES.waterMax})`, hold: 1.2 } : { text: 'Cooker water is full', disabled: true }
+        return this.water < RULES.waterMax ? { text: tx(`Refill cooker water (${this.water}/${RULES.waterMax})`, `조리기 물 채우기 (${this.water}/${RULES.waterMax})`), hold: 1.2 } : { text: tx('Cooker water is full', '조리기 물이 가득 찼어요'), disabled: true }
       case 'burner':
-        return this.burners[a.i].dirty ? { text: 'Wipe up the spill', hold: 1 } : null
+        return this.burners[a.i].dirty ? { text: tx('Wipe up the spill', '흘린 국물 닦기'), hold: 1 } : null
       case 'seat':
-        return this.seats[a.i].dirty ? { text: 'Clear the table', hold: 1 } : null
+        return this.seats[a.i].dirty ? { text: tx('Clear the table', '자리 치우기'), hold: 1 } : null
     }
   }
 
@@ -192,7 +195,7 @@ export class Shift {
           c.phase = 'fetch'
           this.change = 0
           this.stats.deals++
-          this.say(c, 'Oh, one is free? Be right back!')
+          this.say(c, tx('Oh, one is free? Be right back!', '아, 하나 더 주는 거예요? 금방 가져올게요!'))
           this.go(c, SHELVES[this.missedDeal(c)!].stand)
         } else {
           c.chatted = true
@@ -240,15 +243,15 @@ export class Shift {
   get alerts(): Alert[] {
     const out: Alert[] = []
     const waiting = this.queue.length
-    if (this.atTill) out.push({ text: waiting > 1 ? `${waiting} people at the till` : 'Customer at the till', urgent: waiting > 1 })
-    if (this.water === 0) out.push({ text: 'Ramyeon cooker is out of water', urgent: true })
-    for (const p of PRODUCTS) if (this.stock[p.id] === 0) out.push({ text: `${p.name} sold out`, urgent: true })
+    if (this.atTill) out.push({ text: waiting > 1 ? tx(`${waiting} people at the till`, `계산대에 ${waiting}명 대기 중`) : tx('Customer at the till', '계산대에 손님이 있어요'), urgent: waiting > 1 })
+    if (this.water === 0) out.push({ text: tx('Ramyeon cooker is out of water', '라면 조리기에 물이 없어요'), urgent: true })
+    for (const p of PRODUCTS) if (this.stock[p.id] === 0) out.push({ text: tx(`${p.name} sold out`, `${p.ko} 품절`), urgent: true })
     const spills = this.burners.filter((b) => b.dirty).length
-    if (spills) out.push({ text: spills > 1 ? 'Both ramyeon burners need wiping' : 'Ramyeon spill to wipe', urgent: spills > 1 })
+    if (spills) out.push({ text: spills > 1 ? tx('Both ramyeon burners need wiping', '라면 화구 두 곳 모두 닦아야 해요') : tx('Ramyeon spill to wipe', '흘린 라면 국물 닦기'), urgent: spills > 1 })
     const dirty = this.seats.filter((s) => s.dirty).length
-    if (dirty) out.push({ text: `${dirty} table ${dirty > 1 ? 'spots' : 'spot'} to clear`, urgent: dirty > 3 })
-    for (const p of PRODUCTS) if (this.stock[p.id] > 0 && this.stock[p.id] <= 2) out.push({ text: `${p.name} running low`, urgent: false })
-    if (this.water === 1) out.push({ text: 'Cooker water is low', urgent: false })
+    if (dirty) out.push({ text: tx(`${dirty} table ${dirty > 1 ? 'spots' : 'spot'} to clear`, `치울 자리 ${dirty}곳`), urgent: dirty > 3 })
+    for (const p of PRODUCTS) if (this.stock[p.id] > 0 && this.stock[p.id] <= 2) out.push({ text: tx(`${p.name} running low`, `${p.ko} 얼마 안 남음`), urgent: false })
+    if (this.water === 1) out.push({ text: tx('Cooker water is low', '조리기 물 부족'), urgent: false })
     return out
   }
 
@@ -277,7 +280,7 @@ export class Shift {
       plan: plan ? [...plan] : this.makePlan(type), basket: [],
       pay: this.rng() < type.cashChance ? 'cash' : 'card', tender: 0,
       reminded: false, chatted: false, burner: -1, seat: -1,
-      stays: this.rng() < type.staysChance, served: false, speech: '', speechTime: 0,
+      stays: this.rng() < type.staysChance, served: false, speech: null, speechTime: 0,
     }
     this.customers.push(c)
     this.sound('door')
@@ -292,7 +295,7 @@ export class Shift {
   }
 
   private step(c: Customer, dt: number) {
-    if (c.speechTime > 0 && (c.speechTime -= dt) <= 0) c.speech = ''
+    if (c.speechTime > 0 && (c.speechTime -= dt) <= 0) c.speech = null
     const arrived = this.walk(c, dt)
     if (['queue', 'till', 'cook', 'seat'].includes(c.phase)) {
       const rate = c.phase === 'till' ? 0.35 : 0.9
@@ -335,7 +338,7 @@ export class Shift {
           c.basket.push({ pid, scanned: false })
         } else {
           c.mood -= 15
-          this.say(c, `No ${product(pid).name.toLowerCase()} left?`)
+          this.say(c, tx(`No ${product(pid).name.toLowerCase()} left?`, `${product(pid).ko} 없어요?`))
         }
         c.phase = 'shop'
         break
@@ -365,7 +368,7 @@ export class Shift {
           this.go(c, BURNERS[i])
         } else {
           if (c.dest !== COOK_WAIT) this.go(c, COOK_WAIT)
-          if (!c.speech) this.say(c, this.water === 0 ? 'The cooker has no water…' : 'Waiting for a clean burner.', 5)
+          if (!c.speech) this.say(c, this.water === 0 ? tx('The cooker has no water…', '조리기에 물이 없네…') : tx('Waiting for a clean burner.', '지금 쓸 수 있는 화구가 없네요.'), 5)
         }
         break
       }
@@ -387,7 +390,7 @@ export class Shift {
           this.go(c, SEATS[c.seat])
         } else {
           if (c.dest !== SEAT_WAIT) this.go(c, SEAT_WAIT)
-          if (!c.speech) this.say(c, 'Nowhere clean to sit…', 5)
+          if (!c.speech) this.say(c, tx('Nowhere clean to sit…', '앉을 만한 자리가 없네…'), 5)
         }
         break
       }
@@ -407,7 +410,7 @@ export class Shift {
     const total = this.total(c.basket)
     c.tender = Math.ceil(total / 5000) * 5000
     if (c.tender % 10000 && this.rng() < 0.4) c.tender += 5000
-    this.say(c, c.pay === 'card' ? 'Card, please.' : `Here's ${WON(c.tender)}.`)
+    this.say(c, c.pay === 'card' ? tx('Card, please.', '카드로 할게요.') : tx(`Here's ${WON(c.tender)}.`, `여기 ${WON(c.tender)}이요.`))
   }
 
   private completeSale(c: Customer) {
@@ -419,11 +422,11 @@ export class Shift {
     this.change = 0
     this.queue.shift()
     this.sound('pay')
-    this.toast(`+${WON(total)}`, 'good')
+    this.toast(tx(`+${WON(total)}`, `+${WON(total)}`), 'good')
     if (missed && !c.reminded && this.stock[missed] > 0 && this.rng() < 0.5) {
       c.mood -= 12
-      this.say(c, `Wait, wasn't the ${product(missed).name.toLowerCase()} 1+1?`)
-    } else this.say(c, 'Thanks. See you again!')
+      this.say(c, tx(`Wait, wasn't the ${product(missed).name.toLowerCase()} 1+1?`, `잠깐, ${product(missed).ko} 1+1 아니었어요?`))
+    } else this.say(c, tx('Thanks. See you again!', '감사합니다. 또 올게요!'))
     const has = (pid: ProductId) => c.basket.some((i) => i.pid === pid)
     if (has('ramyeon')) c.phase = 'cook'
     else if (c.stays && (has('dosirak') || has('kimbap'))) c.phase = 'seat'
@@ -439,8 +442,8 @@ export class Shift {
     this.queue = this.queue.filter((id) => id !== c.id)
     this.change = 0
     c.mood = 0
-    this.say(c, c.served ? "I'll eat it at home…" : "I can't wait any longer.")
-    this.toast(c.served ? 'A customer gave up on eating here' : 'A customer walked out', 'bad')
+    this.say(c, c.served ? tx("I'll eat it at home…", '그냥 집에서 먹을게요…') : tx("I can't wait any longer.", '더는 못 기다리겠어요.'))
+    this.toast(c.served ? tx('A customer gave up on eating here', '손님이 먹고 가기를 포기했어요') : tx('A customer walked out', '기다리던 손님이 나가 버렸어요'), 'bad')
     this.sound('error')
     this.leave(c)
   }
@@ -478,8 +481,8 @@ export class Shift {
   }
 
   private boxCost(pid: ProductId, count: number) { return Math.round((product(pid).price * RULES.wholesale * count) / 10) * 10 }
-  private say(c: Customer, text: string, seconds = 3.5) { c.speech = text; c.speechTime = seconds }
+  private say(c: Customer, text: Text, seconds = 3.5) { c.speech = text; c.speechTime = seconds }
   private pick<T>(list: readonly T[]): T { return list[Math.floor(this.rng() * list.length)] }
   private sound(name: Extract<GameEvent, { t: 'sound' }>['name']) { this.events.push({ t: 'sound', name }) }
-  private toast(text: string, tone: 'good' | 'bad' | 'info') { this.events.push({ t: 'toast', text, tone }) }
+  private toast(text: Text, tone: 'good' | 'bad' | 'info') { this.events.push({ t: 'toast', text, tone }) }
 }

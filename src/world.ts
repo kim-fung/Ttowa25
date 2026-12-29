@@ -171,7 +171,7 @@ export class World {
       g.fillRect(0, 0, 2048, 176)
       g.fillStyle = PALETTE.navy
       g.fillRect(0, 150, 2048, 26)
-      for (const x of [400, 1600]) {
+      for (const [x, name] of [[400, '또와25'], [1600, 'TTOWA25']] as const) {
         g.fillStyle = '#ffd98a'
         g.beginPath()
         g.arc(x - 170, 76, 40, 0, Math.PI * 2)
@@ -180,25 +180,27 @@ export class World {
         g.beginPath()
         g.arc(x - 152, 66, 34, 0, Math.PI * 2)
         g.fill()
-        text(g, '또와25', x + 30, 80, 128, PALETTE.cream)
+        text(g, name, x + (name === 'TTOWA25' ? 95 : 30), 80, name === 'TTOWA25' ? 108 : 128, PALETTE.cream)
       }
-      text(g, '밤새 열려 있어요', 1000, 80, 58, PALETTE.cream)
+      text(g, '밤새 열려 있어요', 950, 50, 56, PALETTE.cream)
+      text(g, 'Open all night', 950, 110, 48, PALETTE.cream)
     })
     this.box(12.6, 1.05, 0.3, lambert(PALETTE.persimmon), 0, 3.42, 4.72)
     this.plane(12.6, 1.05, new THREE.MeshBasicMaterial({ map: sign }), 0, 3.42, 4.88)
     this.box(12.6, 0.08, 1.1, lambert('#30353d'), 0, 2.86, 5.1)
 
-    const poster = (title: string, sub: string, color: string, x: number) => {
+    const poster = (title: string, sub: string, en: string, color: string, x: number) => {
       const map = canvasTexture(256, 340, (g) => {
         g.fillStyle = color
         g.fillRect(0, 0, 256, 340)
-        text(g, title, 128, 130, 92, PALETTE.cream, 230)
-        text(g, sub, 128, 250, 40, PALETTE.cream, 230)
+        text(g, title, 128, 112, 88, PALETTE.cream, 230)
+        text(g, sub, 128, 222, 40, PALETTE.cream, 230)
+        text(g, en, 128, 276, 34, PALETTE.cream, 230)
       })
       this.plane(0.75, 1, new THREE.MeshBasicMaterial({ map }), x, 1.25, 4.62)
     }
-    poster('1+1', '오늘의 행사', '#2f7d4a', 4.4)
-    poster('라면', '끓여 드세요', '#b3261e', 5.3)
+    poster('1+1', '오늘의 행사', "Today's deals", '#2f7d4a', 4.4)
+    poster('라면', '끓여 드세요', 'Cook ramyeon here', '#b3261e', 5.3)
 
     let seed = 7
     const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
@@ -217,11 +219,12 @@ export class World {
       this.box(w, h, 5, m, x + w / 2, h / 2, 22.5)
       x += w + 0.25
     }
-    for (const [s, x, y, color] of [['노래방', -8, 4.4, '#ff8f6b'], ['치킨', 3.5, 3.6, '#ffd15c'], ['24시 약국', 11, 4.2, '#7fd6a4']] as const) {
+    for (const [s, en, x, y, color] of [['노래방', 'Karaoke', -8, 4.4, '#ff8f6b'], ['치킨', 'Fried chicken', 3.5, 3.6, '#ffd15c'], ['24시 약국', '24h pharmacy', 11, 4.2, '#7fd6a4']] as const) {
       const map = canvasTexture(256, 96, (g) => {
         g.fillStyle = '#10151f'
         g.fillRect(0, 0, 256, 96)
-        text(g, s, 128, 50, 58, color, 236)
+        text(g, s, 128, 36, 48, color, 236)
+        text(g, en, 128, 76, 28, color, 236)
       })
       const m = this.plane(2.6, 1, new THREE.MeshBasicMaterial({ map }), x, y, 19.9)
       m.rotation.y = Math.PI
@@ -337,7 +340,7 @@ export class World {
       g.fillStyle = PALETTE.navy
       g.fillRect(0, 0, 512, 256)
       text(g, '또와25', 256, 96, 120, PALETTE.persimmon)
-      text(g, '또 오세요', 256, 196, 54, PALETTE.cream)
+      text(g, '또 오세요 · Come again', 256, 196, 48, PALETTE.cream, 480)
     })
     const plate = this.plane(2.2, 1.1, new THREE.MeshBasicMaterial({ map: board }), 5.97, 1.9, 2)
     plate.rotation.y = -Math.PI / 2
@@ -350,7 +353,8 @@ export class World {
     const sign = canvasTexture(768, 160, (g) => {
       g.fillStyle = '#b3261e'
       g.fillRect(0, 0, 768, 160)
-      text(g, '라면 코너', 384, 84, 104, '#ffe08a')
+      text(g, '라면 코너', 384, 58, 84, '#ffe08a')
+      text(g, 'Ramyeon corner', 384, 126, 44, '#ffe08a')
     })
     const s = this.plane(2.4, 0.5, new THREE.MeshBasicMaterial({ map: sign }), -5.97, 2.15, 0.1)
     s.rotation.y = Math.PI / 2
@@ -573,8 +577,9 @@ export class World {
       const g = this.till.ctx
       g.fillStyle = '#10241c'
       g.fillRect(0, 0, 256, 160)
-      text(g, c ? '합계' : '또와25', 128, 46, 34, '#8fd0b2')
-      text(g, c ? shown : '어서 오세요', 128, 104, c ? 62 : 40, '#e8fff4', 236)
+      text(g, c ? '합계 Total' : '또와25', 128, 42, 34, '#8fd0b2', 236)
+      text(g, c ? shown : '어서 오세요', 128, c ? 104 : 88, c ? 62 : 38, '#e8fff4', 236)
+      if (!c) text(g, 'Welcome', 128, 128, 30, '#e8fff4', 236)
       this.till.texture.needsUpdate = true
     }
   }

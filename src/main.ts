@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import '@fontsource/do-hyeon/400.css'
-import '@fontsource/ibm-plex-sans-kr/latin-400.css'
-import '@fontsource/ibm-plex-sans-kr/latin-600.css'
+import '@fontsource/ibm-plex-sans-kr/400.css'
+import '@fontsource/ibm-plex-sans-kr/600.css'
 import './style.css'
 import { Sound } from './audio'
 import { CASH_KEYS, PRODUCTS } from './data'
@@ -26,7 +26,7 @@ async function boot() {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75))
 
   // Signs are painted onto textures once, so the Korean glyphs must be ready first.
-  const glyphs = PRODUCTS.map((p) => p.ko + p.name).join('') + '또와25밤새열려있어요오늘의행사라면끓여드세노래방치킨시약국합계어서코너창고Storeroom₩0123456789,+'
+  const glyphs = PRODUCTS.map((p) => p.ko + p.name).join('') + '또와25밤새열려있어요오늘의행사라면끓여드세노래방치킨시약국합계어서코너창고Storeroom₩0123456789,+·TOWA'
   await Promise.race([document.fonts.load('40px "Do Hyeon"', glyphs), new Promise((r) => setTimeout(r, 4000))]).catch(() => {})
 
   const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 60)
