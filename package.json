@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "typecheck": "tsc"
   },
+  "license": "MIT",
   "type": "module",
   "dependencies": {
     "@fontsource/do-hyeon": "^5.3.1",

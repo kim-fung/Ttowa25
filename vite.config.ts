@@ -7,6 +7,8 @@ const painted = readdirSync('src').filter((f) => /^(counter|data|decor|materials
 const glyphs = [...new Set(painted)].filter((c) => c > ' ').sort().join('')
 
 export default defineConfig({
+  // Relative links, so the build works from any folder: GitHub Pages, itch.io or a plain web host
+  base: './',
   define: { __GLYPHS__: JSON.stringify(glyphs) },
   // Inlined fonts would make every visitor download all of them up front.
   build: { chunkSizeWarningLimit: 900, assetsInlineLimit: 0 },
