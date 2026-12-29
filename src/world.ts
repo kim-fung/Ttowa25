@@ -7,7 +7,7 @@ import type { Action, Customer, Effect, Shift } from './game'
 import { Hands, type Pose } from './hands'
 import { BREAKER, BURNERS, CAT, CRATES, CUBBIES, CUBBY, DOOR, DROPOFF, PUDDLES, SEATS, SHELVES } from './layout'
 import { makeMaterials, surfacesReady, type Materials } from './materials'
-import { HANDHELD, PALETTE, canvasTexture, lottery, text } from './paint'
+import { HANDHELD, PALETTE, canvasTexture, environments, lottery, text } from './paint'
 import { Cast, type Motion, type Person } from './people'
 import { Stock } from './stock'
 import { CRATE, buildStore, carton, cartonFace, crateSpot } from './store'
@@ -96,6 +96,22 @@ export class World {
     this.capture()
   }
 
+  /** Phones can throw away everything drawn on the graphics chip. Painted textures come back by themselves, but light does not. */
+  restore() {
+    const { env, inside, outside, glassIn, glassOut } = this.m
+    environments(this.renderer, env.targets)
+    inside.floor.envMap = glassIn.envMap = inside.mirror.envMap = inside.steel.envMap = env.inside
+    outside.asphalt.envMap = outside.pavement.envMap = glassOut.envMap = env.outside
+    for (const p of this.puddles) ((p as THREE.Mesh).material as THREE.MeshStandardMaterial).envMap = env.inside
+    // Take the photographs in the same light as the first time, with nobody in them
+    const level = this.level
+    this.level = 1
+    this.light(true, 0, 1, 1)
+    for (const g of this.guests.values()) g.person.group.visible = false
+    this.capture()
+    this.level = level
+  }
+
   private capture() {
     const pmrem = new THREE.PMREMGenerator(this.renderer)
     const { inside, outside, glassIn, glassOut, storeCentre, roadCentre } = this.m
@@ -132,7 +148,7 @@ export class World {
       light.castShadow = true
       light.shadow.mapSize.setScalar(HANDHELD ? 1024 : 2048)
       light.shadow.radius = HANDHELD ? 3 : 6
-      light.shadow.blurSamples = 25
+      light.shadow.blurSamples = 13
       light.shadow.bias = -0.0012
       light.shadow.normalBias = 0.02
       Object.assign(light.shadow.camera, { left: -7, right: 7, top: 5.6, bottom: -5.6, near: 1, far: 17 })
@@ -438,7 +454,7 @@ export class World {
     this.stock.show(s.stock, (pid) => s.onSale(pid))
     if (this.stock.changed) { this.stock.changed = false; this.renderer.shadowMap.needsUpdate = true }
     this.drawTags(s)
-    this.light(s, dt)
+    this.light(s.power, dt)
     this.syncGuests(s, player, dt)
     this.counter.sync(s, dt)
     this.syncHand(s, player, dt, doing)
@@ -492,21 +508,21 @@ export class World {
   }
 
   /** Power cuts dim the whole store without changing any scene objects. */
-  private light(s: Shift, dt: number) {
-    const goal = s.power ? 1 : 0.045
-    const flicker = !s.power || this.level > 0.98 ? 1 : 0.55 + Math.random() * 0.45
-    this.level += (goal - this.level) * Math.min(1, dt * (s.power ? 5 : 14))
+  private light(power: boolean, dt: number, glow = GLOW, tubes = 1.85) {
+    const goal = power ? 1 : 0.045
+    const flicker = !power || this.level > 0.98 ? 1 : 0.55 + Math.random() * 0.45
+    this.level += (goal - this.level) * Math.min(1, dt * (power ? 5 : 14))
     if (Math.abs(goal - this.level) < 0.004) this.level = goal
     const k = this.level * flicker
     const { inside, outside, glassIn } = this.m
-    for (const m of [inside.matte, inside.gloss, inside.steel, inside.oak, inside.floor, inside.print, inside.paper, inside.tiles, inside.print.userData.tags, glassIn] as THREE.MeshStandardMaterial[]) m.envMapIntensity = k * GLOW
+    for (const m of [inside.matte, inside.gloss, inside.steel, inside.oak, inside.floor, inside.print, inside.paper, inside.tiles, inside.print.userData.tags, glassIn] as THREE.MeshStandardMaterial[]) m.envMapIntensity = k * glow
     inside.floor.envMapIntensity = glassIn.envMapIntensity = inside.mirror.envMapIntensity = k
     inside.steel.envMapIntensity = k * 0.9
     inside.mist.color.setScalar(0.1 + 0.9 * k)
     this.hands.setLight(k)
-    for (const l of this.ceiling) l.intensity = 1.85 * k
+    for (const l of this.ceiling) l.intensity = tubes * k
     for (const m of this.handMaterials) m.envMapIntensity = 0.12 + 0.6 * k
-    this.stock.setLight(k * GLOW)
+    this.stock.setLight(k * glow)
     this.cast.setLight(0.12 + 0.88 * k)
     inside.glow.color.setScalar(k)
     inside.lit.color.setScalar(k)

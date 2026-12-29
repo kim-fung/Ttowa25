@@ -68,10 +68,15 @@ export function lottery(seed: number) {
   return () => (s = (s * 16807) % 2147483647) / 2147483647
 }
 
-/** Two sets of reflections: bright ceiling tubes for indoors, dark sky and signs for outdoors. */
-export function environments(renderer: THREE.WebGLRenderer) {
+/**
+ * Two sets of reflections: bright ceiling tubes for indoors, dark sky and signs for outdoors.
+ * Pass the old targets to redraw them in place, so every material holding one is right again.
+ */
+export function environments(renderer: THREE.WebGLRenderer, old: THREE.WebGLRenderTarget[] = []) {
   const pmrem = new THREE.PMREMGenerator(renderer)
-  const bake = (build: (add: (color: string, power: number, w: number, h: number, d: number, x: number, y: number, z: number) => void) => void, room: string, roomPower: number) => {
+  const bake = (build: (add: (color: string, power: number, w: number, h: number, d: number, x: number, y: number, z: number) => void) => void, room: string, roomPower: number, into?: THREE.WebGLRenderTarget) => {
+    // three has no public way to choose where the picture goes
+    if (into) Object.assign(pmrem, { _allocateTarget: () => into })
     const scene = new THREE.Scene()
     const walls = new THREE.Mesh(new THREE.BoxGeometry(12, 6, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(room).multiplyScalar(roomPower), side: THREE.BackSide }))
     scene.add(walls)
@@ -82,14 +87,14 @@ export function environments(renderer: THREE.WebGLRenderer) {
     })
     const target = pmrem.fromScene(scene, 0.03)
     scene.traverse((o) => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); o.material.dispose() } })
-    return target.texture
+    return target
   }
   const inside = bake((add) => {
     for (const x of [-4, -1.4, 1.4, 4]) add('#fffcf6', 10.5, 0.4, 0.05, 10, x, 2.6, 0)
     add('#fffdf8', 0.8, 12, 0.05, 12, 0, 2.95, 0)
     add('#a7a39c', 0.4, 12, 0.05, 12, 0, -2.9, 0)
     add(PALETTE.persimmon, 0.7, 11.8, 0.3, 0.05, 0, 1.9, -5.9)
-  }, '#c9cacb', 0.36)
+  }, '#c9cacb', 0.36, old[0])
   const outside = bake((add) => {
     add('#131a2a', 1, 12, 0.05, 12, 0, 2.9, 0)
     add('#fff6e8', 3, 9, 1.8, 0.05, 0, -0.6, -5.8)
@@ -97,9 +102,9 @@ export function environments(renderer: THREE.WebGLRenderer) {
     add('#ffb35c', 6, 0.4, 0.4, 0.4, 4, 2, 3)
     add('#59c7a0', 1.6, 0.05, 1.2, 1, 5.8, 0, 3)
     add('#ff7f66', 1.6, 1.4, 0.5, 0.05, -3, 0.4, 5.8)
-  }, '#1a2233', 0.9)
+  }, '#1a2233', 0.9, old[1])
   pmrem.dispose()
-  return { inside, outside }
+  return { inside: inside.texture, outside: outside.texture, targets: [inside, outside] }
 }
 
 /** Repeating noise for worn surfaces. Red and green are soft blotches at two sizes, blue is thin scratches. */
@@ -139,6 +144,8 @@ export function wearNoise(): THREE.CanvasTexture {
   })
   scratches.dispose()
   t.colorSpace = THREE.NoColorSpace
+  // Soft blotches look the same without the extra filtering, which costs time on every surface
+  t.anisotropy = 1
   t.wrapS = t.wrapT = THREE.RepeatWrapping
   return t
 }

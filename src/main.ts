@@ -16,8 +16,8 @@ import { World } from './world'
 
 const REACH = 2.5
 const REPEAT_SECONDS = 0.16
-/** Fast screens skip frames to stay near 60 a second. At this gap 60, 75 and 90 Hz screens still show every one. */
-const FRAME_GAP = 10.5
+/** Screens of 120 Hz and up skip frames evenly, landing between 60 and 90 a second. Slower ones show every frame. */
+const FRAME_GAP = 9
 const TILL = new THREE.Vector3(3.6, 1.6, 1.6)
 const ui = new UI()
 
@@ -81,8 +81,7 @@ async function boot() {
     camera.updateProjectionMatrix()
   }
   const resize = () => {
-    renderer.setPixelRatio(scale)
-    renderer.setSize(innerWidth, innerHeight, false)
+    renderer.setDrawingBufferSize(innerWidth, innerHeight, scale)
     fitView()
     stale = 2
   }
@@ -96,7 +95,7 @@ async function boot() {
     const next = fps < 45 ? Math.max(0.6, scale * Math.max(0.6, Math.sqrt(fps / 55))) : fps > 57 ? Math.min(sharpest, scale * 1.08) : scale
     if (Math.abs(next - scale) > 0.02) { scale = next; resize() }
     // Still slow at the lowest sharpness, so shadows go too
-    else if (fps < 28 && scale <= 0.61) world.setDetail(false)
+    else if (fps < 28 && scale <= 0.62) world.setDetail(false)
   }
   const apply = () => {
     const { quality, sensitivity, volume, music } = ui.settings
@@ -172,7 +171,7 @@ async function boot() {
 
   player.onUnlock = pause
   addEventListener('resize', resize)
-  canvas.addEventListener('webglcontextrestored', () => { stale = 2 })
+  canvas.addEventListener('webglcontextrestored', () => { world.restore(); stale = 2 })
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause() })
   document.getElementById('start')!.addEventListener('click', start)
   document.getElementById('again')!.addEventListener('click', start)
