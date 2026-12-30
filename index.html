@@ -69,7 +69,10 @@
       <p data-en="It's 10pm and you have the store until six. Ring people up, keep the shelves full, and look after the ones who stay for ramyeon." data-ko="밤 10시, 아침 6시까지 가게는 당신 몫이에요. 계산하고, 진열대를 채우고, 라면 먹고 가는 손님들을 챙겨 주세요."></p>
       <button id="start" class="primary"></button>
       <p class="note" data-en="A night takes about six minutes. It saves when you finish at 6am." data-ko="하룻밤은 약 6분이에요. 아침 6시에 끝나면 저장돼요."></p>
-      <button id="open-book" data-book data-en="Flavour book" data-ko="맛 도감"></button>
+      <div class="side">
+        <button id="open-book" data-book data-en="Flavour book" data-ko="맛 도감"></button>
+        <button id="title-style" data-style data-en="Make it yours" data-ko="꾸미기" hidden></button>
+      </div>
       <button id="restart" hidden></button>
       <p id="best"></p>
       <fieldset class="choice" data-setting="lang">
@@ -126,6 +129,7 @@
       </fieldset>
       <button id="resume" class="primary" data-en="Back to work" data-ko="다시 일하기"></button>
       <button data-book data-en="Flavour book" data-ko="맛 도감"></button>
+      <button id="pause-style" data-style data-en="Make it yours" data-ko="꾸미기" hidden></button>
       <details id="help">
         <summary data-en="How to play" data-ko="게임 방법"></summary>
         <ul id="help-list"></ul>
@@ -145,6 +149,10 @@
           <p id="highlight"></p>
           <dl id="headline"></dl>
           <section id="tomorrow"></section>
+          <section id="dress-up">
+            <p id="look-news"></p>
+            <button id="summary-style" data-style data-en="Make it yours" data-ko="꾸미기"></button>
+          </section>
           <button id="share" data-en="Send a postcard of this morning" data-ko="오늘 아침 엽서 보내기"></button>
           <details id="accounts">
             <summary data-en="All the numbers" data-ko="자세한 기록"></summary>
@@ -174,6 +182,18 @@
       <ul id="book-rewards"></ul>
       <ul id="flavours"></ul>
       <button id="book-close" class="primary" data-en="Close the book" data-ko="도감 덮기"></button>
+    </div>
+
+    <div id="style" class="screen" role="dialog" aria-modal="true" aria-labelledby="style-title">
+      <header>
+        <h2 id="style-title" data-en="Make it yours" data-ko="꾸미기"></h2>
+        <div id="style-tabs" role="group" aria-labelledby="style-title"></div>
+      </header>
+      <div id="style-options"></div>
+      <footer>
+        <div id="style-buy" aria-live="polite" hidden></div>
+        <button id="style-done" class="primary" data-en="Done" data-ko="완료"></button>
+      </footer>
     </div>
 
     <div id="failed" class="screen panel" role="alert">

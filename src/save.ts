@@ -1,6 +1,7 @@
 import { DECOR, FLAVOURS, LOCKED, UPGRADES, product, type DecorId, type ProductId, type UpgradeId } from './data'
 import type { Shift } from './game'
 import { keepsakes, type KeepsakeId } from './extras'
+import { OPTIONS, PARTS, cleanName, newLook, option, ownedKey, type Look, type Part } from './looks'
 import { REGULARS, perRegular, type RegularId } from './story'
 import { TIPS, type TipId } from './tips'
 
@@ -23,13 +24,16 @@ export interface Save {
   learned: TipId[]
   /** What is up on the board by the till. */
   keepsakes: KeepsakeId[]
+  /** How the store and the cat look, their names, and anything bought for them. */
+  look: Look
+  wardrobe: string[]
 }
 
 const KEY = 'ttowa25.save'
 
 export const newSave = (): Save => ({
   version: 2, night: 1, money: 0, upgrades: [], scenes: perRegular(() => 0), warmth: perRegular(() => 0), cat: false, best: 0,
-  goods: [], decor: [], shown: [], tasted: [], learned: [], keepsakes: [],
+  goods: [], decor: [], shown: [], tasted: [], learned: [], keepsakes: [], look: newLook(), wardrobe: [],
 })
 
 const count = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0)
@@ -62,6 +66,13 @@ export function parseSave(raw: string | null): Save {
     if (save.tasted.length) save.learned.push('suggest', 'book')
     if (save.cat) save.learned.push('cat')
   }
+  save.wardrobe = known(PARTS.flatMap((part) => OPTIONS[part].map((o) => ownedKey(part, o.id))), data.wardrobe)
+  for (const part of PARTS) {
+    const id = data.look?.[part]
+    if (typeof id === 'string' && OPTIONS[part].some((o) => o.id === id) && owns(save, part, id)) save.look[part] = id
+  }
+  save.look.you = cleanName(data.look?.you)
+  save.look.cat = cleanName(data.look?.cat)
   // Worked out again from everything else, so older saves find their board already full
   save.keepsakes = keepsakes(save, Array.isArray(data.keepsakes) && data.keepsakes.includes('drawing'))
   return save
@@ -110,9 +121,33 @@ export function arrange(save: Save, id: DecorId): Save {
   return { ...save, shown: save.shown.includes(id) ? save.shown.filter((x) => x !== id) : [...save.shown, id] }
 }
 
+/** Parts of a new look, before anything is paid for. */
+export type Trying = Partial<Record<Part, string>>
+
+export function owns(save: Pick<Save, 'night' | 'wardrobe'>, part: Part, id: string): boolean {
+  const { price, after = 0 } = option(part, id)
+  return save.night > after && (price === 0 || save.wardrobe.includes(ownedKey(part, id)))
+}
+
+/** What it would take to keep a look: money for the parts not yet owned, and how many nights any of them waits for. */
+export function lookCost(save: Save, trying: Trying): { price: number; after: number } {
+  const parts = (Object.keys(trying) as Part[]).filter((part) => !owns(save, part, trying[part]!)).map((part) => option(part, trying[part]!))
+  return { price: parts.reduce((sum, o) => sum + o.price, 0), after: Math.max(0, ...parts.map((o) => (save.night > (o.after ?? 0) ? 0 : o.after!))) }
+}
+
+/** Puts on everything in `trying`, paying for whatever is not owned yet. Nothing changes unless all of it can be had. */
+export function wear(save: Save, trying: Trying): Save {
+  const { price, after } = lookCost(save, trying)
+  if (after || save.money < price && price > 0) return save
+  const bought = (Object.keys(trying) as Part[]).filter((part) => !owns(save, part, trying[part]!)).map((part) => ownedKey(part, trying[part]!))
+  return { ...save, money: save.money - price, wardrobe: [...save.wardrobe, ...bought], look: { ...save.look, ...trying } }
+}
+
+export const rename = (save: Save, who: 'you' | 'cat', name: string): Save => ({ ...save, look: { ...save.look, [who]: cleanName(name) } })
+
 /** What a shift needs to know about everything earned so far. */
 export const perks = (save: Save) => ({
-  night: save.night, upgrades: save.upgrades, scenes: save.scenes, cat: save.cat, goods: save.goods, tasted: save.tasted, decor: save.shown, keepsakes: save.keepsakes, learned: save.learned,
+  night: save.night, upgrades: save.upgrades, scenes: save.scenes, cat: save.cat, goods: save.goods, tasted: save.tasted, decor: save.shown, keepsakes: save.keepsakes, learned: save.learned, you: save.look.you, catName: save.look.cat,
 })
 
 /** Warm endings need every scene so far seen and mostly kind replies. */

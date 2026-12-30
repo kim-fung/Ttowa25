@@ -1,4 +1,4 @@
-import { PEN, text } from './paint'
+import { BRAND, PEN, text } from './paint'
 
 /** What goes under the picture. Every line is already in the player's language. */
 export interface Card { title: string; lines: string[]; note: string }
@@ -18,10 +18,10 @@ export async function postcard(view: CanvasImageSource & { width: number; height
   await Promise.all(['Do Hyeon', 'Nanum Pen Script'].map((f) => document.fonts.load(`40px "${f}"`, words + '또와25'))).catch(() => {})
   g.fillStyle = '#fbf7ee'
   g.fillRect(0, TOP, W, H - TOP)
-  g.fillStyle = '#e8552b'
+  g.fillStyle = BRAND.main
   g.fillRect(0, TOP, W, 12)
-  text(g, card.title, 60, TOP + 78, 54, '#b93c17', { align: 'left', max: W - 320 })
-  text(g, '또와25', W - 60, TOP + 78, 62, '#e8552b', { align: 'right' })
+  text(g, card.title, 60, TOP + 78, 54, BRAND.deep, { align: 'left', max: W - 320 })
+  text(g, '또와25', W - 60, TOP + 78, 62, BRAND.main, { align: 'right' })
   card.lines.forEach((line, i) => text(g, line, 60, TOP + 160 + i * 52, 36, '#1b2233', { align: 'left', max: W - 120 }))
   text(g, card.note, 60, TOP + 330, 50, '#33405c', { align: 'left', max: W - 120, font: PEN })
   text(g, 'kim-fung.github.io/Ttowa25', 60, H - 48, 28, '#586073', { align: 'left' })

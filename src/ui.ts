@@ -2,14 +2,17 @@ import * as THREE from 'three'
 import { AREAS, BOOK_REWARDS, BORN_BY, CASH_KEYS, DECOR, FLAVOURS, LOCKED, PRODUCTS, RULES, UPGRADES, WON, product, tx, type DecorId, type Text } from './data'
 import type { Customer, Prompt, Shift } from './game'
 import { KEEPSAKES, forecast, type KeepsakeId } from './extras'
+import { OPTIONS, SETS, cleanName, coloursOf, lookNews, option, type Part } from './looks'
 import type { Card } from './postcard'
-import { ending, type Purchase, type Save } from './save'
+import { ending, lookCost, owns, type Purchase, type Save, type Trying } from './save'
 import { CHAPTER_ONE, NIGHTS, REGULARS, TUTORIAL, type RegularId } from './story'
 import { TIPS } from './tips'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 
-export type Screen = 'loading' | 'title' | 'playing' | 'pause' | 'morning' | 'summary' | 'book' | 'failed'
+export type Screen = 'loading' | 'title' | 'playing' | 'pause' | 'morning' | 'summary' | 'book' | 'style' | 'failed'
+export type StyleTab = 'store' | 'cat'
+export interface Dressing { save: Save; trying: Trying; tab: StyleTab; cat: boolean; outside: boolean }
 export interface Settings { lang: 'both' | 'en' | 'ko'; quality: 'auto' | 'low' | 'medium' | 'high'; tips: 'on' | 'off'; sensitivity: number; volume: number; music: number }
 
 const KEY = 'ttowa25.settings'
@@ -30,6 +33,13 @@ function readSettings(): Settings {
 const pair = (t: Text) => t.en === t.ko ? t.en : `<span class="t"><span lang="en">${t.en}</span> <span lang="ko">${t.ko}</span></span>`
 const both = (en: string, ko: string) => pair(tx(en, ko))
 const key = (k: string) => `<kbd>${k}</kbd>`
+/** What each tab offers, in order. */
+const RACKS: Record<StyleTab, [Part, Text][]> = {
+  store: [['colours', tx('Signs and stripes', '간판과 줄무늬')], ['wall', tx('Walls', '벽')], ['floor', tx('Floor', '바닥')]],
+  cat: [['fur', tx('Fur', '털')], ['outfit', tx('Outfit', '옷')]],
+}
+const TABS: [StyleTab, Text][] = [['store', tx('Store', '매장')], ['cat', tx('Cat', '고양이')]]
+
 /** Something with a key on a keyboard that phones can tap instead. */
 const button = (command: string | number, k: string, label: string) => `<button type="button" tabindex="-1" data-do="${command}">${key(k)}<span>${label}</span></button>`
 
@@ -38,6 +48,8 @@ export class UI {
   onSettings = (_: Settings) => {}
   onBuy = (_: Purchase) => {}
   onArrange = (_: DecorId) => {}
+  onStyle = (_: { tab?: StyleTab; pick?: Trying; buy?: boolean; outside?: boolean }) => {}
+  onName = (_who: 'you' | 'cat', _name: string) => {}
   /** True while the player is using their fingers. It follows whatever they touched last. */
   touch = matchMedia('(hover: none) and (pointer: coarse)').matches
   private bubbles = new Map<number, { root: HTMLElement; text: HTMLElement; meter: HTMLMeterElement; sign: HTMLElement; said?: Text | null; tall: number; wide: number }>()
@@ -60,6 +72,18 @@ export class UI {
       if (id) this.onBuy(id as Purchase)
       if (show) this.onArrange(show as DecorId)
     })
+    $('style').addEventListener('click', (e) => {
+      const d = (e.target as HTMLElement).closest('button')?.dataset
+      if (!d) return
+      if (d.tab) this.onStyle({ tab: d.tab as StyleTab })
+      else if (d.set) this.onStyle({ pick: { ...SETS.find((s) => s.id === d.set)!.look } })
+      else if (d.part) this.onStyle({ pick: { [d.part]: d.pick } })
+      else if ('buy' in d) this.onStyle({ buy: true })
+      else if ('outside' in d) this.onStyle({ outside: true })
+    })
+    $('style').addEventListener('input', (e) => { const el = e.target as HTMLInputElement; if (el.dataset.name) this.onName(el.dataset.name as 'you' | 'cat', el.value) })
+    // Tidied once they have finished, because changing it mid-word breaks typing in Korean
+    $('style').addEventListener('change', (e) => { const el = e.target as HTMLInputElement; if (el.dataset.name) el.value = cleanName(el.value) })
     const input = (touch: boolean) => { this.touch = touch; document.body.dataset.input = touch ? 'touch' : 'keys' }
     input(this.touch)
     addEventListener('pointerdown', (e) => { if (e.pointerType !== 'pen') input(e.pointerType === 'touch') }, true)
@@ -95,6 +119,7 @@ export class UI {
     if (focus) $(focus).focus({ preventScroll: true })
     if (screen === 'summary') ($('accounts') as HTMLDetailsElement).open = false
     if (screen === 'pause') this.html('help-list', [...TUTORIAL, ...TIPS].map((x) => `<li>${pair((this.touch && x.touch) || x.text)}</li>`).join(''))
+    if (screen === 'style') { $('style-options').scrollTop = 0; ($('style-tabs').hidden ? $('style-done') : $('style-tabs').querySelector<HTMLElement>('[aria-pressed="true"]')!).focus({ preventScroll: true }) }
     if (screen === 'summary' || screen === 'book') $(screen).scrollTop = 0
   }
 
@@ -109,13 +134,14 @@ export class UI {
     const started = save.night > 1
     const plan = NIGHTS[save.night - 1]
     $('start').innerHTML = started ? both(`Start night ${save.night}${plan ? `: ${plan.title.en}` : ''}`, `${save.night}일차 시작${plan ? `: ${plan.title.ko}` : ''}`) : both('Start the first night', '첫 번째 밤 시작')
-    $('restart').hidden = !started
+    $('restart').hidden = $('title-style').hidden = !started
     this.askRestart(false)
     $('best').innerHTML = started ? both(`Savings ${WON(save.money)}. Best night ${WON(save.best)}.`, `모은 돈 ${WON(save.money)}. 최고 기록 ${WON(save.best)}.`) : ''
   }
 
   /** Shows tonight's favour on the pause screen. */
   request(s: Shift) {
+    $('pause-style').hidden = s.night < 2
     const r = s.request
     this.section('request', r ? `<strong>${both('A note from the manager', '점장님 쪽지')}</strong> ${pair(r.text)} <b>${r.done === r.goal ? both('Done!', '완료!') : `${r.done} / ${r.goal}`}</b>` : '')
   }
@@ -359,7 +385,10 @@ export class UI {
     const next = forecast(save.night)
     $('tomorrow').hidden = early
     $('tomorrow').innerHTML = `<h3>${both('Tomorrow', '내일')}: ${pair(next.title)}</h3><p>${pair(next.note)}</p>`
-    $('share').hidden = early
+    $('share').hidden = $('dress-up').hidden = early
+    const news = lookNews(save)
+    this.section('look-news', news ? pair(news) : '')
+    $('dress-up').classList.toggle('new', !!news)
     const messes = s.seats.filter((x) => x.dirty).length + s.burners.filter((x) => x.dirty).length
     const rows: ([string, string, boolean?] | false)[] = [
       !!s.request && [both("The manager's request", '점장님 부탁'), s.request.done === s.request.goal ? both('Done', '완료') : `${s.request.done} / ${s.request.goal}`],
@@ -403,6 +432,39 @@ export class UI {
       const out = save.shown.includes(d.id)
       return row(d.id, d.name, d.note, d.price, save.decor.includes(d.id) ? `<button data-show="${d.id}" aria-pressed="${out}" aria-label="${d.name.en} ${d.name.ko}">${out ? both('On show', '진열 중') : both('Put away', '보관 중')}</button>` : '')
     }).join('')
+  }
+
+  /** Everything that can be changed about the store and the cat. The real thing shows behind it. */
+  style({ save, trying, tab, cat, outside }: Dressing) {
+    const look = { ...save.look, ...trying }
+    const c = coloursOf(look.colours)
+    const swatch = (list: readonly string[]) => {
+      const paint = list.map((x) => (x === 'main' || x === 'stripe' || x === 'dark' ? c[x] : x))
+      return paint.length ? `<i style="background:linear-gradient(90deg,${paint.map((x, i) => `${x} ${(i / paint.length) * 100}% ${((i + 1) / paint.length) * 100}%`).join(',')})"></i>` : '<i class="none"></i>'
+    }
+    const chip = (attributes: string, paint: string, name: Text, on: boolean, cost: { price: number; after: number }) =>
+      `<button type="button" ${attributes} aria-pressed="${on}">${paint}<span>${pair(name)}</span>${cost.after ? `<small>${both(`After night ${cost.after}`, `${cost.after}일차 뒤`)}</small>` : cost.price ? `<small>${WON(cost.price)}</small>` : ''}</button>`
+    const rack = (title: Text, chips: string[]) => `<h3>${pair(title)}</h3><div class="rack">${chips.join('')}</div>`
+    const badge = (who: 'you' | 'cat', title: Text, note: Text, hint: Text) =>
+      `<label class="badge"><span>${pair(title)}</span><span class="card" style="--trim:${c.main}"><b aria-hidden="true">또와25</b><input data-name="${who}" value="${save.look[who]}" maxlength="12" autocomplete="off" spellcheck="false" enterkeyhint="done" placeholder="${this.settings.lang === 'ko' ? hint.ko : hint.en}" /></span><small>${pair(note)}</small></label>`
+
+    // Until the cat moves in there is only the store
+    this.section('style-tabs', !cat ? '' : TABS.map(([id, name]) => `<button type="button" data-tab="${id}" aria-pressed="${id === tab}">${pair(name)}</button>`).join(''))
+    const racks = RACKS[tab].map(([part, title]) => rack(title, OPTIONS[part].map((o) => chip(`data-part="${part}" data-pick="${o.id}"`, swatch(o.swatch), o.name, look[part] === o.id, lookCost(save, { [part]: o.id })))))
+    if (tab === 'store') racks.unshift(
+      `<button type="button" class="plain" data-outside aria-pressed="${outside}">${outside ? both('Look inside', '안에서 보기') : both('Look from the street', '밖에서 보기')}</button>`,
+      rack(tx('Matching sets', '어울리는 세트'), SETS.map((s) => chip(`data-set="${s.id}"`, swatch([coloursOf(s.look.colours).main, option('wall', s.look.wall).swatch[0], ...option('floor', s.look.floor).swatch.slice(0, 2)]), s.name, (['colours', 'wall', 'floor'] as const).every((p) => look[p] === s.look[p]), lookCost(save, s.look)))))
+    if (tab === 'store') racks.push(badge('you', tx('Your name badge', '내 명찰'), tx('Customers read it. Leave it empty to stay a mystery.', '손님들이 보고 불러 줘요. 비워 두면 비밀이에요.'), tx('Jiwoo', '지우')))
+    if (tab === 'cat') racks.unshift(badge('cat', tx("The cat's name", '고양이 이름'), tx('Some customers will ask after them.', '안부를 묻는 손님도 있을 거예요.'), tx('Mandu', '만두')))
+    this.html('style-options', racks.join(''))
+
+    const parts = (Object.keys(trying) as Part[]).filter((part) => !owns(save, part, trying[part]!))
+    const { price, after } = lookCost(save, trying)
+    const names = parts.map((part) => option(part, trying[part]!).name)
+    const line = `<p><strong>${both('Trying on', '미리보기')}</strong> ${pair(tx(names.map((n) => n.en).join(', '), names.map((n) => n.ko).join(', ')))}</p>`
+    this.section('style-buy', !parts.length ? '' : line + (after ? `<p>${both(`Opens once night ${after} is done.`, `${after}일차를 마치면 열려요.`)}</p>`
+      : price > save.money ? `<p>${both(`${WON(price - save.money)} more to save up.`, `${WON(price - save.money)} 더 모으면 살 수 있어요.`)}</p>`
+      : `<button type="button" data-buy>${both(`Buy for ${WON(price)}`, `${WON(price)}에 사기`)}</button><p>${both(`You have ${WON(save.money)}.`, `모은 돈 ${WON(save.money)}`)}</p>`))
   }
 
   /** The flavour book: every ramyeon in the library, filled in as people take your suggestions. */

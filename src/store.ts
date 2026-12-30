@@ -6,7 +6,7 @@ import {
   WALL_RACK, WATER_STACK, WINDOW_BAR,
 } from './layout'
 import { CEILING, type Materials } from './materials'
-import { PALETTE, PEN, lottery, shade, text, type Draw } from './paint'
+import { BRAND, PEN, lottery, shade, text, type Draw } from './paint'
 import { TIERS } from './stock'
 
 const WHITE = '#e2e1dd'
@@ -19,7 +19,7 @@ const crate: Draw = (g, w, h) => {
   for (let i = 0; i < 500; i++) { g.fillStyle = `rgba(${rnd() < 0.5 ? '90,60,30' : '230,200,160'},.09)`; g.fillRect(rnd() * w, rnd() * h, 14, 1.4) }
 }
 
-/** Printed shipping carton, used in the storeroom and in the player's hands. */
+/** Printed shipping carton, used in the storeroom and on boxes being carried. */
 export const cartonFace = (p: Product): Draw => (g, w, h) => {
   crate(g, w, h)
   g.fillStyle = 'rgba(226,205,160,.85)'
@@ -54,17 +54,17 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
   scene.add(floor)
   // A hair lower than the shop floor, because they overlap in the doorway and would flicker at the same height
   b.box(matte, '#8f8c86', 6, 0.02, 3.5, -3, -0.01, -6.25)
-  for (const w of WALLS) if (w.z0 !== 4.5) b.block(matte, '#f6f3ec', w, 0, CEILING, grounded(CEILING, 0.86))
+  for (const w of WALLS) if (w.z0 !== 4.5) b.block(matte, '@wall', w, 0, CEILING, grounded(CEILING, 0.86))
   b.box(matte, '#a9a59d', 6.2, CEILING, 0.2, -3, CEILING / 2, -8.1)
-  b.box(matte, '#f6f3ec', 1.2, CEILING - 2.15, 0.2, -4.8, 2.15 + (CEILING - 2.15) / 2, -4.6)
+  b.box(matte, '@wall', 1.2, CEILING - 2.15, 0.2, -4.8, 2.15 + (CEILING - 2.15) / 2, -4.6)
   b.box(steel, '#9aa0a6', 0.06, 2.15, 0.22, -5.4, 1.075, -4.6)
   b.box(steel, '#9aa0a6', 0.06, 2.15, 0.22, -4.2, 1.075, -4.6)
   for (const x of [-5.99, 5.99]) b.box(gloss, '#6d6a66', 0.02, 0.1, 9, x, 0.05, 0)
 
   /* Tiles up to elbow height wherever the wall is bare, finished with a coloured row */
   const tiled = (width: number, x: number, z: number, ry: number, top = 1.08) => b.at(x, 0, z, ry, () => {
-    b.sheet(m.inside.tiles, width, top - 0.1, 0, (top + 0.1) / 2, 0, 0.9)
-    b.box(gloss, PALETTE.persimmon, width, 0.045, 0.014, 0, top + 0.022, 0.005)
+    b.sheet(m.inside.tiles, width, top - 0.1, 0, (top + 0.1) / 2, 0, 0.9, {}, '@tile')
+    b.box(gloss, '@main', width, 0.045, 0.014, 0, top + 0.022, 0.005)
     b.box(gloss, '#f1ece0', width, 0.02, 0.018, 0, top + 0.055, 0.006)
   })
   tiled(2.95, -5.985, 3.03, Math.PI / 2)
@@ -76,9 +76,9 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
   const band = (w: number, x: number, z: number, ry: number) => b.at(x, 2.55, z, ry, () => {
     b.round(gloss, WHITE, w, 0.42, 0.12, 0, 0, 0.06, 0.02)
     b.box(glow, '#fff6e6', w - 0.04, 0.36, 0.01, 0, 0, 0.125)
-    b.box(glow, PALETTE.persimmon, w - 0.04, 0.13, 0.012, 0, 0.09, 0.126)
-    b.box(glow, '#f4a259', w - 0.04, 0.035, 0.012, 0, 0, 0.126)
-    b.box(glow, '#27406e', w - 0.04, 0.05, 0.012, 0, -0.1, 0.126)
+    b.box(glow, '@main', w - 0.04, 0.13, 0.012, 0, 0.09, 0.126)
+    b.box(glow, '@stripe', w - 0.04, 0.035, 0.012, 0, 0, 0.126)
+    b.box(glow, '@dark', w - 0.04, 0.05, 0.012, 0, -0.1, 0.126)
   })
   band(9.8, 0.98, -4.49, 0)
   band(8.9, 5.99, 0, -Math.PI / 2)
@@ -86,8 +86,8 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
   const banner = (ko: string, en: string, w: number): [number, number, number, Draw] => [w, 0.36, w * 330, (g, pw, ph) => {
     g.fillStyle = '#fff6e6'
     g.fillRect(0, 0, pw, ph)
-    text(g, ko, pw * 0.03, ph * 0.52, ph * 0.62, PALETTE.deep, { align: 'left', max: pw * 0.5 })
-    text(g, en, pw * 0.97, ph * 0.56, ph * 0.38, '#27406e', { align: 'right', max: pw * 0.44 })
+    text(g, ko, pw * 0.03, ph * 0.52, ph * 0.62, BRAND.deep, { align: 'left', max: pw * 0.5 })
+    text(g, en, pw * 0.97, ph * 0.56, ph * 0.38, BRAND.dark, { align: 'right', max: pw * 0.44 })
   }]
   sign(lit, ...banner('신선식품', 'Fresh food', 1.9), 0, 2.55, -4.345)
   sign(lit, ...banner('음료 · 주류', 'Drinks', 1.7), 4.6, 2.55, -4.345)
@@ -179,7 +179,7 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
     })
     for (const x of [r.x0, r.x1]) {
       b.round(gloss, WHITE, 0.03, 1.53, deep - 0.03, x, 0.765, mid, 0.01)
-      b.box(gloss, PALETTE.persimmon, 0.034, 0.05, deep - 0.02, x, 1.49, mid)
+      b.box(gloss, '@main', 0.034, 0.05, deep - 0.02, x, 1.49, mid)
     }
     b.box(gloss, WHITE, r.x1 - r.x0, 0.03, 0.06, (r.x0 + r.x1) / 2, 1.525, mid)
   }
@@ -310,9 +310,9 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
   })
 
   /* Boards hanging over the aisles, readable from both ends */
-  const aisle = (z: number, ko: string, en: string, c: string) => {
+  const aisle = (z: number, ko: string, en: string, c?: string) => {
     const board = signs.sign(0.84, 0.23, 380, (g, w, h) => {
-      g.fillStyle = c
+      g.fillStyle = c ?? BRAND.main
       g.fillRect(0, 0, w, h)
       g.fillStyle = 'rgba(255,255,255,.9)'
       g.fillRect(0, h * 0.93, w, h * 0.07)
@@ -326,23 +326,23 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
   // Small signs for the everyday goods, which face away from the price signs
   for (const [x, z, ko, en] of [[0.27, GONDOLA_A.z0, '세면용품', 'Toiletries'], [-2.18, GONDOLA_A.z0, '양말 · 건전지', 'Socks, batteries'], [0.27, GONDOLA_B.z0, '즉석식품', 'Ready meals'], [-2.18, GONDOLA_B.z0, '통조림 · 양념', 'Tins and sauces'], [-2.79, GONDOLA_C.z0, '반려동물', 'Pets']] as const) {
     const w = z === GONDOLA_C.z0 ? 0.8 : 1
-    b.box(gloss, '#27406e', w + 0.02, 0.2, 0.012, x, 1.61, z + 0.034)
+    b.box(gloss, '@dark', w + 0.02, 0.2, 0.012, x, 1.61, z + 0.034)
     b.add(print, '#fff', signs.sign(w, 0.18, 300, (g, pw, ph) => {
-      g.fillStyle = '#27406e'
+      g.fillStyle = BRAND.dark
       g.fillRect(0, 0, pw, ph)
       text(g, ko, pw * 0.05, ph * 0.53, ph * 0.56, '#fff', { align: 'left', max: pw * 0.5 })
       text(g, en, pw * 0.95, ph * 0.55, ph * 0.34, '#ffe45c', { align: 'right', max: pw * 0.36 })
     }), x, 1.61, z + 0.026, { ry: Math.PI })
   }
   aisle(-1.47, '생활용품 · 빵', 'Household and bakery', '#2b67a8')
-  aisle(0.27, '과자 · 김', 'Snacks and seaweed', '#e8552b')
+  aisle(0.27, '과자 · 김', 'Snacks and seaweed')
   aisle(2.05, '간식 · 젤리', 'Treats', '#2f7d4a')
 
   /* Shopping baskets and bottled water */
-  b.at((BASKETS.x0 + BASKETS.x1) / 2, 0, (BASKETS.z0 + BASKETS.z1) / 2, 0, () => {
+  b.at((BASKETS.x0 + BASKETS.x1) / 2, 0, (BASKETS.z0 + BASKETS.z1) / 2, Math.PI / 2, () => {
     for (let i = 0; i < 7; i++) {
       const y = 0.1 + i * 0.055
-      b.round(gloss, i % 3 === 2 ? '#d8481f' : PALETTE.persimmon, 0.45, 0.045, 0.32, 0, y, 0, 0.02)
+      b.round(gloss, i % 3 === 2 ? '@deep' : '@main', 0.45, 0.045, 0.32, 0, y, 0, 0.02)
     }
     b.box(matte, '#6b210c', 0.4, 0.01, 0.27, 0, 0.454, 0)
     for (const dz of [-0.12, 0.12]) b.box(gloss, '#2f343b', 0.34, 0.016, 0.02, 0, 0.47, dz)
@@ -361,7 +361,7 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
   b.round(gloss, '#dfddd7', 0.78, 0.93, cl, 3.6, 0.465, cz, 0.02, grounded(0.93, 0.7))
   b.round(gloss, '#b4b2ac', 0.92, 0.045, cl + 0.08, 3.6, 0.95, cz, 0.018)
   b.round(oak, '#ffffff', 0.05, 0.05, cl + 0.08, 3.135, 0.95, cz, 0.012)
-  for (const [y, h, c] of [[0.62, 0.14, PALETTE.persimmon], [0.5, 0.05, '#f4a259'], [0.42, 0.05, '#27406e']] as const) b.box(gloss, c, 0.01, h, cl, 3.208, y, cz)
+  for (const [y, h, c] of [[0.62, 0.14, '@main'], [0.5, 0.05, '@stripe'], [0.42, 0.05, '@dark']] as const) b.box(gloss, c, 0.01, h, cl, 3.208, y, cz)
   b.box(matte, '#3a3d42', 0.7, 0.08, cl, 3.62, 0.04, cz)
   b.round(gloss, '#1d2024', 0.3, 0.02, 0.36, 3.42, 0.982, 1.6, 0.008)
   b.round(gloss, DARK, 0.24, 0.06, 0.3, 3.74, 1, 2.75, 0.02)
@@ -401,7 +401,7 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
   b.round(gloss, '#e4788e', 0.11, 0.14, 0.11, 3.36, 1.045, -0.24, 0.02)
   // Steamer for filled buns, which are stocked and sold like everything else
   b.round(steel, '#d9dcde', 0.4, 0.08, 0.36, 3.64, 1.01, 4.05, 0.02)
-  b.round(gloss, PALETTE.persimmon, 0.4, 0.07, 0.36, 3.64, 1.5, 4.05, 0.02)
+  b.round(gloss, '@main', 0.4, 0.07, 0.36, 3.64, 1.5, 4.05, 0.02)
   for (const y of [1.06, 1.21, 1.36]) {
     b.box(steel, '#b9bec2', 0.36, 0.006, 0.32, 3.64, y, 4.05)
   }
@@ -481,12 +481,12 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
   sign(print, 0.62, 0.46, 420, (g, w, h) => {
     g.fillStyle = '#fff8e8'
     g.fillRect(0, 0, w, h)
-    g.fillStyle = PALETTE.deep
+    g.fillStyle = BRAND.deep
     g.fillRect(0, 0, w, h * 0.22)
     text(g, '라면 맛있게 끓이는 법', w / 2, h * 0.12, h * 0.13, '#fff', { max: w * 0.9 })
     ;[['1', '면과 수프를 넣고', 'Noodles and soup in'], ['2', '버튼을 누르고', 'Press the button'], ['3', '조금만 기다려요', 'Wait a little']].forEach(([n, ko, en], i) => {
       const y = h * (0.36 + i * 0.22)
-      g.fillStyle = PALETTE.persimmon
+      g.fillStyle = BRAND.main
       g.beginPath(); g.arc(w * 0.1, y, h * 0.075, 0, 7); g.fill()
       text(g, n, w * 0.1, y, h * 0.1, '#fff')
       text(g, ko, w * 0.2, y - h * 0.035, h * 0.1, '#2b2118', { align: 'left', max: w * 0.75 })
@@ -507,7 +507,7 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
   b.round(oak, '#ffffff', WINDOW_BAR.x1 - WINDOW_BAR.x0, 0.045, 0.42, -2.95, 1.005, 4.26, 0.012)
   for (const x of [-5.3, -2.95, -0.6]) b.box(steel, '#4a4f56', 0.05, 0.98, 0.3, x, 0.49, 4.3)
   for (const s of SEATS) if (!s.outside) {
-    b.lathe(matte, PALETTE.persimmon, [[0, 0.655], [0.15, 0.655], [0.178, 0.64], [0.18, 0.615], [0.16, 0.6], [0, 0.6]], s.x, 0, s.z, 28)
+    b.lathe(matte, '@main', [[0, 0.655], [0.15, 0.655], [0.178, 0.64], [0.18, 0.615], [0.16, 0.6], [0, 0.6]], s.x, 0, s.z, 28)
     b.tube(steel, '#c9ced3', 0.024, 0.024, 0.6, s.x, 0.3, s.z)
     b.lathe(steel, '#c9ced3', [[0, 0.03], [0.1, 0.024], [0.185, 0.008], [0.185, 0]], s.x, 0.004, s.z, 28)
     b.add(steel, '#c9ced3', new THREE.TorusGeometry(0.13, 0.009, 6, 24), s.x, 0.24, s.z, { rx: Math.PI / 2 })
@@ -646,7 +646,7 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
   for (const y of tiers) b.block(steel, '#8b9299', RACK, y - 0.035, y)
   for (const x of [RACK.x0, RACK.x1]) for (const z of [RACK.z0 + 0.03, RACK.z1 - 0.03]) b.box(steel, '#6d747b', 0.045, 2.34, 0.045, x, 1.17, z)
   PRODUCTS.forEach((p, i) => { if (!('unlock' in p)) carton(b, m, p, crateSpot(i)) })
-  sign(print, 1.1, 0.26, 330, (g, w, h) => { g.fillStyle = '#27406e'; g.fillRect(0, 0, w, h); text(g, '창고', w * 0.24, h * 0.52, h * 0.66, '#fff'); text(g, 'Storeroom', w * 0.68, h * 0.54, h * 0.42, '#fff', { max: w * 0.55 }) }, -4.8, 2.3, -4.49)
+  sign(print, 1.1, 0.26, 330, (g, w, h) => { g.fillStyle = BRAND.dark; g.fillRect(0, 0, w, h); text(g, '창고', w * 0.24, h * 0.52, h * 0.66, '#fff'); text(g, 'Storeroom', w * 0.68, h * 0.54, h * 0.42, '#fff', { max: w * 0.55 }) }, -4.8, 2.3, -4.49)
   b.round(steel, '#a9afb4', 0.07, 0.42, 0.32, BREAKER.x + 0.03, 1.45, BREAKER.z, 0.01)
   sign(print, 0.26, 0.12, 200, (g, w, h) => { g.fillStyle = '#f5c518'; g.fillRect(0, 0, w, h); text(g, '차단기 Breaker', w / 2, h * 0.52, h * 0.44, '#1b1b1b', { max: w * 0.9 }) }, BREAKER.x + 0.068, 1.56, BREAKER.z, Math.PI / 2)
   // Pallet where deliveries are stacked

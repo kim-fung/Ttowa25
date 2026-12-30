@@ -120,6 +120,9 @@ export interface ShiftOptions {
   tasted?: Iterable<string>
   decor?: Iterable<DecorId>
   keepsakes?: Iterable<KeepsakeId>
+  /** The name on the player's badge, and the cat's. Either can be left out. */
+  you?: string
+  catName?: string
   rng?: () => number
 }
 
@@ -199,6 +202,9 @@ export class Shift {
   private met = new Set<CustomerType['id']>()
   private decor: Set<DecorId>
   private startMood: number
+  private you = ''
+  private catName = ''
+  private aboutCat: Text | null = null
   private rng: () => number
 
   constructor(options: ShiftOptions = {}) {
@@ -216,6 +222,7 @@ export class Shift {
     this.request = options.plan ? null : requestFor(this)
     this.startMood = Math.min(94, RULES.startMood + this.decor.size * RULES.decorMood)
     this.cat = options.cat ? 'friend' : 'none'
+    this.rename(options.you, options.catName)
     this.water = this.waterMax
     this.seats = SEATS.slice(0, this.upgrades.has('table') ? SEATS.length : BASE_SEATS).map(() => ({ user: 0, dirty: false }))
     const pool = [...PROMO_POOL]
@@ -236,6 +243,14 @@ export class Shift {
     // Anyone who missed the cat gets another chance
     if (this.night > 2 && this.cat === 'none') this.pending.push({ at: at(0.32), run: () => this.trigger('cat') })
     for (const v of this.plan.visits) this.pending.push({ at: at(v.at), run: () => this.visit(v.who) })
+  }
+
+  /** Names can change during a break. */
+  rename(you = '', cat = '') {
+    this.you = you
+    if (cat === this.catName) return
+    this.catName = cat
+    this.aboutCat = cat ? tx(`Is ${cat} on shift tonight too?`, `${cat}도 오늘 야간 근무예요?`) : null
   }
 
   get waterMax() { return this.upgrades.has('tank') ? 8 : RULES.waterMax }
@@ -547,7 +562,7 @@ export class Shift {
       case 'cat':
         if (this.cat === 'none') return null
         if (this.cat === 'waiting') return { text: tx('Give the cat a fish sausage', '고양이에게 어육 소시지 주기'), hold: 1 }
-        return this.petted ? null : { text: tx('Pet the cat', '고양이 쓰다듬기'), hold: 0.6 }
+        return this.petted ? null : { text: this.catName ? tx(`Pet ${this.catName}`, `${this.catName} 쓰다듬기`) : tx('Pet the cat', '고양이 쓰다듬기'), hold: 0.6 }
       case 'keepsake': {
         const k = KEEPSAKES.find((k) => k.id === a.id)
         if (k) return this.keepsakes.has(k.id) ? { text: k.note, disabled: true } : null
@@ -1231,10 +1246,24 @@ export class Shift {
         buys: (...pids: ProductId[]) => c.basket.some((i) => pids.includes(i.pid)), shown: (id: DecorId) => this.decor.has(id),
       }
       const remarks = REMARKS.filter((r) => !this.used.has(r.line) && r.when(now)).map((r) => r.line)
+      if (this.aboutCat && now.cat && !this.used.has(this.aboutCat)) remarks.push(this.aboutCat)
       return this.fresh(remarks.length && this.rng() < (c.type.banter ? 0.25 : 0.65) ? remarks : c.type.hello)
     }
     const list = REGULARS[c.regular].greetings
     return list[Math.min(this.scenes[c.regular], list.length - 1)]
+  }
+
+  /** Regulars often use the name on the badge. Others only now and then. */
+  private farewell(c: Customer): Text {
+    const { you } = this
+    if (!you || this.rng() > (c.regular ? 0.6 : 0.2)) return tx('Thanks. See you again!', '감사합니다. 또 올게요!')
+    switch (c.regular) {
+      case 'minjae': return tx(`Thanks, ${you}. Wish me luck.`, `고마워요, ${you} 님. 행운을 빌어 주세요.`)
+      case 'park': return tx(`Hold the fort, ${you}.`, `${you}, 가게 잘 지키고 있어.`)
+      case 'sora': return tx(`You saved my night, ${you}.`, `${you} 님 덕분에 살았어요.`)
+      case 'okja': return tx(`Eat something warm, ${you}.`, `${you}, 따뜻한 것 좀 챙겨 먹어.`)
+      default: return tx(`Thanks, ${you}. See you again!`, `${you} 님, 감사합니다. 또 올게요!`)
+    }
   }
 
   private takeFrom(c: Customer, pid: ProductId, v = Math.floor(this.rng() * product(pid).variants.length)) {
@@ -1295,7 +1324,7 @@ export class Shift {
       c.mood -= 12
       this.say(c, tx(`Wait, wasn't the ${product(missed).name.toLowerCase()} 1+1?`, `잠깐, ${product(missed).ko} 1+1 아니었어요?`))
     } else if (c.regular && !this.learned.has('talk')) this.say(c, tx("I'll be sitting down. Come and talk when you're free.", '저기 앉아 있을게요. 한가하면 얘기해요.'), 6)
-    else this.say(c, tx('Thanks. See you again!', '감사합니다. 또 올게요!'))
+    else this.say(c, this.farewell(c))
     const has = (list: ProductId[]) => c.basket.some((i) => list.includes(i.pid))
     if (has(COOKED)) c.phase = 'cook'
     else if (c.regular || (c.stays && has(EAT_IN))) c.phase = 'seat'

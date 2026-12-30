@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { Builder } from './build'
 import { KEEPSAKES, type KeepsakeId } from './extras'
 import type { Materials } from './materials'
-import { PEN, text, type Draw } from './paint'
+import { BRAND, PEN, text, type Draw } from './paint'
 
 /** On the wall above the coffee machine, facing the shop floor. */
 export const BOARD = { x: 5.968, y: 1.87, z: 0.47, w: 0.86, h: 0.56 }
@@ -101,13 +101,13 @@ const ART: Record<KeepsakeId, Draw> = {
   },
   badge: (g, w, h) => {
     sheet(g, w, h, '#ffffff')
-    g.fillStyle = '#e8552b'
+    g.fillStyle = BRAND.main
     g.fillRect(0, 0, w, h * 0.2)
     text(g, '또와25', w / 2, h * 0.105, h * 0.12, '#fff')
-    g.fillStyle = '#d98a3d'
+    g.fillStyle = BRAND.fur
     g.beginPath(); g.arc(w / 2, h * 0.46, w * 0.19, 0, 7); g.fill()
     for (const s of [-1, 1]) { g.beginPath(); g.moveTo(w * (0.5 + s * 0.18), h * 0.42); g.lineTo(w * (0.5 + s * 0.17), h * 0.25); g.lineTo(w * (0.5 + s * 0.04), h * 0.33); g.fill() }
-    g.fillStyle = '#2b1c18'
+    g.fillStyle = BRAND.fur < '#5' ? '#fff3dc' : '#2b1c18'
     for (const s of [-1, 1]) { g.beginPath(); g.arc(w * (0.5 + s * 0.07), h * 0.45, w * 0.022, 0, 7); g.fill() }
     pen(g, '점장님', w / 2, h * 0.82, h * 0.25, w * 0.86, '#2b67a8')
   },

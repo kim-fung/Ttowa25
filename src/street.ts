@@ -3,7 +3,7 @@ import { Builder } from './build'
 import { PALLET, POLE, SEATS, TABLES } from './layout'
 import type { Materials } from './materials'
 import { pavementShadow } from './materials'
-import { PALETTE, canvasTexture, lottery, shade, text, type Draw } from './paint'
+import { BRAND, canvasTexture, lottery, shade, text, type Draw } from './paint'
 
 const FAR = 19.5
 const CURB = 10.2
@@ -21,11 +21,11 @@ const fascia: Draw = (g, w, h) => {
   g.fillRect(0, 0, w, h)
   const stripes = (x: number, pw: number) => {
     const c = g.createLinearGradient(0, 0, 0, h)
-    c.addColorStop(0, '#f2703c'); c.addColorStop(0.5, PALETTE.persimmon); c.addColorStop(1, '#d9481f')
+    c.addColorStop(0, shade(BRAND.main, 0.14)); c.addColorStop(0.5, BRAND.main); c.addColorStop(1, shade(BRAND.main, -0.12))
     g.fillStyle = c
     g.fillRect(x, h * 0.1, pw, h * 0.5)
-    g.fillStyle = '#f8b26a'; g.fillRect(x, h * 0.64, pw, h * 0.1)
-    g.fillStyle = '#27406e'; g.fillRect(x, h * 0.8, pw, h * 0.1)
+    g.fillStyle = shade(BRAND.stripe, 0.08); g.fillRect(x, h * 0.64, pw, h * 0.1)
+    g.fillStyle = BRAND.dark; g.fillRect(x, h * 0.8, pw, h * 0.1)
   }
   const [a, b] = [w * 0.33, w * 0.67]
   stripes(0, a)
@@ -33,9 +33,9 @@ const fascia: Draw = (g, w, h) => {
   text(g, '밤새 열려 있어요', a * 0.5, h * 0.36, h * 0.32, '#fff4df', { max: a * 0.86 })
   text(g, 'Open all night', b + (w - b) * 0.5, h * 0.36, h * 0.32, '#fff4df', { max: a * 0.86 })
   moon(g, w * 0.365, h * 0.46, h * 0.27, '#fff4df')
-  text(g, '또와', w * 0.435, h * 0.47, h * 0.7, '#27406e')
-  text(g, '25', w * 0.502, h * 0.47, h * 0.78, PALETTE.persimmon)
-  text(g, 'TTOWA25', w * 0.6, h * 0.49, h * 0.36, '#27406e', { max: w * 0.1 })
+  text(g, '또와', w * 0.435, h * 0.47, h * 0.7, BRAND.dark)
+  text(g, '25', w * 0.502, h * 0.47, h * 0.78, BRAND.main)
+  text(g, 'TTOWA25', w * 0.6, h * 0.49, h * 0.36, BRAND.dark, { max: w * 0.1 })
   g.fillStyle = 'rgba(80,50,30,.35)'
   for (const x of [0, a * 0.5, a, w * 0.5, b, b + a * 0.5, w - 3]) g.fillRect(x, 0, 2, h)
   const edge = g.createLinearGradient(0, 0, 0, h)
@@ -202,15 +202,15 @@ export function buildStreet(scene: THREE.Scene, m: Materials, calm: boolean): St
   b.round(matte, '#2f343b', 12.5, 1.02, 0.26, 0, 3.44, 4.74, 0.02)
   sign(own, 12.36, 0.94, 2040, fascia, 0, 3.44, 4.878)
   b.box(matte, '#2f343b', 12, 0.42, 0.02, 0, 2.74, 4.615)
-  b.box(matte, '#1f4a3c', 12.4, 0.025, 1.05, 0, 2.82, 5.22, { rx: 0.17 })
-  b.box(matte, '#17382d', 12.4, 0.2, 0.02, 0, 2.63, 5.735)
+  b.box(matte, '@awning', 12.4, 0.025, 1.05, 0, 2.82, 5.22, { rx: 0.17 })
+  b.box(matte, '@awning', 12.4, 0.2, 0.02, 0, 2.63, 5.735, { shade: () => 0.6 })
   for (let x = -6; x <= 6; x += 2) b.box(steel, '#5b6066', 0.025, 0.025, 1.02, x, 2.79, 5.22, { rx: 0.17 })
   b.round(matte, '#2f343b', 0.2, 1.7, 0.72, 6.35, 4.6, 5.2, 0.02)
   for (const s of [1, -1]) sign(own, 0.66, 1.62, 190, (g, w, h) => {
     g.fillStyle = '#fff4df'; g.fillRect(0, 0, w, h)
-    g.fillStyle = PALETTE.persimmon; g.fillRect(0, 0, w, h * 0.13); g.fillStyle = '#27406e'; g.fillRect(0, h * 0.92, w, h * 0.08)
+    g.fillStyle = BRAND.main; g.fillRect(0, 0, w, h * 0.13); g.fillStyle = BRAND.dark; g.fillRect(0, h * 0.92, w, h * 0.08)
     moon(g, w / 2, h * 0.27, w * 0.17, '#fff4df')
-    text(g, '또와', w / 2, h * 0.49, w * 0.42, '#27406e'); text(g, '25', w / 2, h * 0.69, w * 0.56, PALETTE.persimmon); text(g, '24H', w / 2, h * 0.855, w * 0.2, '#27406e')
+    text(g, '또와', w / 2, h * 0.49, w * 0.42, BRAND.dark); text(g, '25', w / 2, h * 0.69, w * 0.56, BRAND.main); text(g, '24H', w / 2, h * 0.855, w * 0.2, BRAND.dark)
   }, 6.35 + s * 0.103, 4.6, 5.2, s * (Math.PI / 2))
 
   /* Posters on the glass */
@@ -218,8 +218,8 @@ export function buildStreet(scene: THREE.Scene, m: Materials, calm: boolean): St
     ['1+1', '오늘의 행사', "Today's deals", '#c22a1f', '#ffe45c'], ['라면', '끓여 드세요', 'Cook it here', '#b8471a', '#fff1cf'], ['택배', '24시간 접수', 'Parcels, 24 h', '#23598f', '#ffffff'], ['찐빵', '따끈따끈', 'Hot steamed buns', '#7a3e1c', '#ffe9c4'],
   ]
   ;[4.95, 5.55, 3.3, -5.65].forEach((x, i) => sign(print, 0.52, 0.72, 230, poster(...POSTERS[i]), x, i === 3 ? 1.8 : 1.55, 4.625))
-  sign(print, 2.4, 0.32, 620, (g, w, h) => { g.fillStyle = PALETTE.persimmon; g.fillRect(0, 0, w, h); text(g, '야간 근무자 있음 · Night staff on duty', w / 2, h * 0.53, h * 0.5, '#fff', { max: w * 0.94 }) }, -2.9, 0.68, 4.625)
-  sign(print, 0.5, 0.14, 200, (g, w, h) => { g.fillStyle = '#27406e'; g.fillRect(0, 0, w, h); text(g, '자동문 Automatic', w / 2, h * 0.54, h * 0.52, '#fff', { max: w * 0.92 }) }, 1.9, 2.48, 4.635)
+  sign(print, 2.4, 0.32, 620, (g, w, h) => { g.fillStyle = BRAND.main; g.fillRect(0, 0, w, h); text(g, '야간 근무자 있음 · Night staff on duty', w / 2, h * 0.53, h * 0.5, '#fff', { max: w * 0.94 }) }, -2.9, 0.68, 4.625)
+  sign(print, 0.5, 0.14, 200, (g, w, h) => { g.fillStyle = BRAND.dark; g.fillRect(0, 0, w, h); text(g, '자동문 Automatic', w / 2, h * 0.54, h * 0.52, '#fff', { max: w * 0.92 }) }, 1.9, 2.48, 4.635)
 
   /* Outside the door: water packs, crates, cone, tables */
   for (let i = 0; i < 5; i++) b.box(matte, '#2f5fa8', 0.13, 0.03, 0.72, PALLET.x0 + 0.1 + i * 0.2, 0.09, 5.12)
@@ -245,7 +245,7 @@ export function buildStreet(scene: THREE.Scene, m: Materials, calm: boolean): St
   TABLES.forEach((r, n) => {
     const w = n ? second : b
     const [x, z] = [(r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2]
-    const canopy = n ? '#27406e' : PALETTE.persimmon
+    const canopy = n ? '@dark' : '@main'
     w.lathe(gloss, '#eeece6', [[0, 0.735], [0.48, 0.735], [0.5, 0.75], [0.5, 0.765], [0, 0.77]], x, 0, z, 36)
     for (let i = 0; i < 4; i++) w.round(gloss, '#e4e2dc', 0.05, 0.74, 0.05, x + Math.cos(i * 1.571 + 0.78) * 0.3, 0.37, z + Math.sin(i * 1.571 + 0.78) * 0.3, 0.015, { rx: Math.sin(i * 1.571 + 0.78) * -0.16, rz: Math.cos(i * 1.571 + 0.78) * 0.16 })
     w.tube(steel, '#d5d7d8', 0.02, 0.02, 2.45, x, 1.225, z)
@@ -261,7 +261,7 @@ export function buildStreet(scene: THREE.Scene, m: Materials, calm: boolean): St
     for (const flip of [1, -1]) {
       const side = cloth.clone()
       if (flip < 0) { const idx = side.index!.array as Uint16Array; for (let i = 0; i < idx.length; i += 3) [idx[i], idx[i + 1]] = [idx[i + 1], idx[i]]; side.computeVertexNormals() }
-      w.add(matte, flip > 0 ? canopy : shade(canopy, -0.35), side, x, 2.36, z)
+      w.add(matte, canopy, side, x, 2.36, z, { shade: () => (flip > 0 ? 1 : 0.42) })
     }
     for (let i = 0; i < ribs; i++) {
       const a = (i + 0.5) * (Math.PI / 4)

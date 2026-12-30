@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { Builder, ignoreShopLight } from './build'
 import type { Model } from './data'
-import { canvasTexture, shade } from './paint'
+import { BRAND, canvasTexture, shade } from './paint'
 
 export type Motion = 'walk' | 'skip' | 'wave' | 'cheer' | 'idle' | 'look' | 'sit' | 'talk' | 'drunk' | 'phone' | 'take' | 'rest' | 'sleep' | 'cry'
 type Face = 'calm' | 'blink' | 'happy' | 'worried' | 'cross' | 'sleepy' | 'talk' | 'chew' | 'cry' | 'cat' | 'joy'
@@ -730,9 +730,9 @@ export class Cast {
       armR, legL: leg, legR: leg,
       sticks: piece('sticks', SQUASH.arm, (t) => { for (const x of [-0.009, 0.009]) t.box('#c99a5e', 0.007, 0.007, 0.24, x, -0.345, 0.1, 0.002, { ry: x * 5, rx: 0.5 }) }),
       phone: piece('phone', SQUASH.arm, (t) => { t.box('#1d2026', 0.075, 0.012, 0.14, 0, -0.372, 0.035, 0.005, { rx: 0.5 }); t.box('#a9d4ff', 0.064, 0.003, 0.124, 0, -0.3655, 0.0385, 0.001, { rx: 0.5 }) }),
-      bag: piece('bag', SQUASH.arm, (t) => {
+      bag: piece(`bag ${BRAND.main}`, SQUASH.arm, (t) => {
         t.geo('#fbfaf5', new THREE.CylinderGeometry(0.075, 0.1, 0.2, 14).scale(1, 1, 0.6), 0.01, -0.5, 0)
-        t.geo('#e8552b', new THREE.CylinderGeometry(0.0855, 0.093, 0.055, 14).scale(1.01, 1, 0.62), 0.01, -0.5, 0)
+        t.geo(BRAND.main, new THREE.CylinderGeometry(0.0855, 0.093, 0.055, 14).scale(1.01, 1, 0.62), 0.01, -0.5, 0)
         for (const z of [-0.02, 0.02]) t.geo('#fbfaf5', new THREE.TorusGeometry(0.05, 0.007, 6, 12, Math.PI), 0.01, -0.4, z)
       }),
     }

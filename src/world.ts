@@ -1,16 +1,17 @@
 import * as THREE from 'three'
-import { Builder, boxReflections, ignoreShopLight, softenLamps } from './build'
+import { Builder, boxReflections, dye, ignoreShopLight, softenLamps } from './build'
 import { stepAside, type Aside } from './aside'
 import { Board } from './board'
+import { buildCat } from './cat'
 import { Counter } from './counter'
 import { FRESH, PRODUCTS, WON, isNoodle, product, type DecorId, type Fixture, type Product, type ProductId } from './data'
 import { CAT_HOME, Decor } from './decor'
 import type { Action, Customer, Effect, Shift } from './game'
-import { Hands, type Pose } from './hands'
 import { BREAKER, BURNERS, CAT, CRATES, CUBBIES, CUBBY, DOOR, DROPOFF, PUDDLES, SEATS, SHELVES, SOLID } from './layout'
-import { makeMaterials, surfacesReady, type Materials } from './materials'
+import { coloursOf, furOf, wallOf, type FloorId, type Look, type OutfitId } from './looks'
+import { floorPictures, makeMaterials, surfacesReady, type Materials } from './materials'
 import type { KeepsakeId } from './extras'
-import { HANDHELD, PALETTE, canvasTexture, environments, lottery, text } from './paint'
+import { BRAND, HANDHELD, canvasTexture, chooseBrand, environments, lottery, text } from './paint'
 import { Cast, type Motion, type Person } from './people'
 import { Stock } from './stock'
 import { CRATE, buildStore, carton, cartonFace, crateSpot } from './store'
@@ -45,7 +46,8 @@ export class World {
   private counter!: Counter
   private decor!: Decor
   private board!: Board
-  private hands!: Hands
+  /** What the player is carrying, held out in front of them. */
+  private hand = new THREE.Group()
   private tags = document.createElement('canvas')
   private tagTexture = new THREE.CanvasTexture(this.tags)
   private tagKey = ''
@@ -77,18 +79,48 @@ export class World {
   /** Shadows still to redraw after a shelf changed, and seconds until the next one. */
   private redraw = 0
   private rest = 0
+  private look: Look
+  private photos: THREE.WebGLRenderTarget[] = []
+  /** What the player is changing, if anything. The store then waits for them, lit and empty. */
+  showing: 'store' | 'front' | 'cat' | null = null
   private traffic = { x: 60, wait: 14 }
   /** Where the player was, and which way they last walked. */
   private last = { x: 0, z: 0 }
   private way = { x: 0, z: -1 }
 
-  constructor(renderer: THREE.WebGLRenderer, private camera: THREE.PerspectiveCamera, private calm: boolean) {
+  constructor(renderer: THREE.WebGLRenderer, private camera: THREE.PerspectiveCamera, private calm: boolean, look: Look) {
     this.renderer = renderer
+    this.look = { ...look }
+    this.tint()
     // Fixtures never move, so their shadows are drawn once and again only when shelves change.
     renderer.shadowMap.enabled = true
     renderer.shadowMap.type = THREE.VSMShadowMap
     renderer.shadowMap.autoUpdate = false
-    this.m = makeMaterials(renderer)
+    this.m = makeMaterials(renderer, look.floor as FloorId)
+  }
+
+  private tint() {
+    const { colours, wall, fur } = this.look
+    const { id, main, deep, stripe, dark } = coloursOf(colours)
+    chooseBrand(coloursOf(colours), furOf(fur))
+    dye({ main, deep, stripe, dark, awning: id === 'persimmon' ? '#1f4a3c' : dark, wall: wallOf(wall).wall, tile: wallOf(wall).tile })
+  }
+
+  /** Changes how the store and the cat look, repainting only what needs it. */
+  style(look: Look) {
+    const old = this.look
+    this.look = { ...look }
+    const changed = (...parts: (keyof Look)[]) => parts.some((p) => old[p] !== look[p])
+    this.tint()
+    const { inside, outside } = this.m
+    if (changed('colours', 'fur')) for (const sheet of [inside.signs, inside.notes, outside.signs]) sheet.repaint()
+    if (changed('colours')) { this.counter.repaint(); this.tagKey = '' }
+    if (changed('floor')) {
+      inside.floor.map!.dispose()
+      inside.floor.roughnessMap!.dispose()
+      Object.assign(inside.floor, floorPictures(look.floor as FloorId))
+    }
+    if (changed('colours', 'fur', 'outfit')) this.dressCat()
   }
 
   /** Builds the store a piece at a time, then photographs it once its textures arrive, so shiny surfaces reflect the real room. */
@@ -98,11 +130,13 @@ export class World {
       () => { this.street = buildStreet(this.scene, this.m, this.calm) },
       () => { this.stock = new Stock(this.scene, this.m.env.inside) },
       () => { this.counter = new Counter(this.scene, this.m, (pid, v) => this.pack(pid, v), this.calm) },
-      () => { this.decor = new Decor(this.scene, this.m); this.board = new Board(this.scene, this.m, (id, w, h, x, y, z) => this.target({ t: 'keepsake', id }, 0.02, h, w, x, y, z)); this.hands = new Hands(this.m.env.inside, this.calm) },
-      () => { this.shelfTags(); this.frontDoors(); this.cooking(); this.tables(); this.jobs(); this.buildCat() },
+      () => { this.decor = new Decor(this.scene, this.m); this.board = new Board(this.scene, this.m, (id, w, h, x, y, z) => this.target({ t: 'keepsake', id }, 0.02, h, w, x, y, z)); },
+      () => { this.shelfTags(); this.frontDoors(); this.cooking(); this.tables(); this.jobs(); this.scene.add(this.cat); this.dressCat() },
     ]
     for (const [i, job] of jobs.entries()) { job(); await loaded((i + 1) / 8) }
-    this.camera.add(this.hands.group)
+    this.hand.position.set(0.02, -0.5, -0.8)
+    this.hand.rotation.x = 0.3
+    this.camera.add(this.hand)
     this.scene.add(this.camera)
     await surfacesReady
     await loaded(7 / 8)
@@ -110,7 +144,10 @@ export class World {
     await loaded(1)
   }
 
-  /** Phones can throw away everything drawn on the graphics chip. Painted textures come back by themselves, but light does not. */
+  /**
+   * Bakes the light and takes the photographs again. Needed after a makeover, and on phones that threw away
+   * everything drawn on the graphics chip: painted textures come back by themselves, but light does not.
+   */
   restore() {
     this.castAll()
     const { env, inside, outside, glassIn, glassOut } = this.m
@@ -129,21 +166,23 @@ export class World {
 
   private capture() {
     const pmrem = new THREE.PMREMGenerator(this.renderer)
+    const old = this.photos
     const { inside, outside, glassIn, glassOut, storeCentre, roadCentre } = this.m
     const showing = [glassIn, glassOut]
     for (const g of showing) g.visible = false
-    this.hands.group.visible = false
+    this.hand.visible = false
     this.stock.show(Object.fromEntries(PRODUCTS.map((p) => [p.id, 12])) as Record<ProductId, number>)
     this.castAll()
-    const store = pmrem.fromScene(this.scene, 0, 0.05, 90, { size: 512, position: storeCentre }).texture
-    const road = pmrem.fromScene(this.scene, 0, 0.05, 90, { size: 512, position: roadCentre }).texture
+    this.photos = [storeCentre, roadCentre].map((position) => pmrem.fromScene(this.scene, 0, 0.05, 90, { size: 512, position }))
+    const [store, road] = this.photos.map((p) => p.texture)
     for (const g of showing) g.visible = true
-    this.hands.group.visible = true
+    this.hand.visible = true
     pmrem.dispose()
     // Only mirror-like surfaces use the photographs. Everything else keeps the even studio light.
     inside.floor.envMap = glassIn.envMap = inside.mirror.envMap = inside.steel.envMap = store
     outside.asphalt.envMap = outside.pavement.envMap = glassOut.envMap = road
     for (const p of this.puddles) ((p as THREE.Mesh).material as THREE.MeshStandardMaterial).envMap = store
+    for (const p of old) p.dispose()
   }
 
   private lights() {
@@ -224,7 +263,7 @@ export class World {
       }
       // A coloured back, so signs standing on a shelf still look finished from the next aisle
       if (y === 1.61) {
-        b.box(this.m.inside.gloss, PALETTE.persimmon, w + 0.02, w * 0.2 + 0.016, 0.012, s.x + nx * (dz - 0.004), y, s.z + nz * (dz - 0.004), { ry: s.turn })
+        b.box(this.m.inside.gloss, '@main', w + 0.02, w * 0.2 + 0.016, 0.012, s.x + nx * (dz - 0.004), y, s.z + nz * (dz - 0.004), { ry: s.turn })
         b.box(this.m.inside.gloss, '#fff6e6', w + 0.02, 0.022, 0.013, s.x + nx * (dz - 0.0045), y - 0.05, s.z + nz * (dz - 0.0045), { ry: s.turn })
       }
       const back = s.turn === 0 && !p.fixture.startsWith('gondola') ? 0.24 : 0.16
@@ -266,14 +305,14 @@ export class World {
       const soon = !s.onSale(p.id)
       g.save()
       g.translate((i % 2) * 640, Math.floor(i / 2) * 128)
-      g.fillStyle = promo ? PALETTE.persimmon : '#fffaf0'
+      g.fillStyle = promo ? BRAND.main : '#fffaf0'
       g.fillRect(0, 0, 640, 128)
-      g.fillStyle = promo ? '#ffd75a' : PALETTE.persimmon
+      g.fillStyle = promo ? '#ffd75a' : BRAND.main
       g.fillRect(0, 118, 640, 10)
       const ink = promo ? '#fff6e6' : '#22304f'
       if (soon) {
         // Until it is bought, the space just carries the store's stripes
-        for (const [y, h, c] of [[22, 40, PALETTE.persimmon], [66, 12, '#f4a259'], [84, 16, '#27406e']] as const) { g.fillStyle = c; g.fillRect(0, y, 640, h) }
+        for (const [y, h, c] of [[22, 40, BRAND.main], [66, 12, BRAND.stripe], [84, 16, BRAND.dark]] as const) { g.fillStyle = c; g.fillRect(0, y, 640, h) }
         g.restore()
         return
       }
@@ -294,7 +333,7 @@ export class World {
         for (const y of [0.05, 2.38]) b.box(matte, '#3a3f46', 0.8, 0.08, 0.035, 0, y, 0)
         b.box(steel, '#c9ced3', 0.022, 0.7, 0.022, -side * 0.31, 1.12, 0.04)
         b.box(steel, '#c9ced3', 0.022, 0.7, 0.022, -side * 0.31, 1.12, -0.04)
-        for (const z of [0.004, -0.004]) b.add(print, '#fff', this.m.inside.signs.sign(0.7, 0.09, 200, (g, w, h) => { g.fillStyle = PALETTE.persimmon; g.fillRect(0, 0, w, h); text(g, '또와25 · TTOWA25', w / 2, h * 0.54, h * 0.68, '#fff', { max: w * 0.9 }) }), 0, 1.35, z, { ry: z < 0 ? Math.PI : 0 })
+        for (const z of [0.004, -0.004]) b.add(print, '#fff', this.m.inside.signs.sign(0.7, 0.09, 200, (g, w, h) => { g.fillStyle = BRAND.main; g.fillRect(0, 0, w, h); text(g, '또와25 · TTOWA25', w / 2, h * 0.54, h * 0.68, '#fff', { max: w * 0.9 }) }), 0, 1.35, z, { ry: z < 0 ? Math.PI : 0 })
       })
       this.doors.push(door)
     }
@@ -422,33 +461,12 @@ export class World {
     this.target({ t: 'cat' }, 0.5, 0.5, 0.5, 0, 0, 0)
   }
 
-  private buildCat() {
-    const { matte, gloss } = this.m.inside
-    const orange = '#d98a3d'
-    const ball = (b: Builder, c: string, r: number, sx: number, sy: number, sz: number, x: number, y: number, z: number, o = {}) => b.add(c === '#111' || c === '#9ad04a' ? gloss : matte, c, new THREE.SphereGeometry(r, 18, 14).scale(sx, sy, sz), x, y, z, o)
-    const stripes = (_x: number, y: number, z: number) => (Math.sin(y * 95 + z * 40) > 0.45 ? 0.62 : 1)
-    this.scene.add(this.cat)
-    this.prop(this.cat, 0, 0, 0, (b) => {
-      ball(b, orange, 0.1, 0.95, 1.05, 1.15, 0, 0.1, -0.05, { shade: stripes })
-      ball(b, orange, 0.085, 0.86, 1.3, 0.85, 0, 0.18, 0.03, { shade: stripes, rx: 0.2 })
-      ball(b, '#f7efe2', 0.05, 0.9, 1.4, 0.7, 0, 0.17, 0.075)
-      ball(b, orange, 0.068, 1.08, 0.95, 0.98, 0, 0.315, 0.06, { shade: (x: number, y: number) => (y > 0.03 && Math.sin(x * 160) > 0.3 ? 0.62 : 1) })
-      ball(b, '#f7efe2', 0.03, 1.2, 0.8, 0.9, 0, 0.297, 0.112)
-      ball(b, '#d9707a', 0.007, 1.3, 0.8, 1, 0, 0.308, 0.138)
-      for (const s of [-1, 1]) {
-        b.add(matte, orange, new THREE.ConeGeometry(0.028, 0.055, 4), s * 0.042, 0.385, 0.05, { rz: -s * 0.22, ry: 0.78 })
-        b.add(matte, '#e8b0a0', new THREE.ConeGeometry(0.016, 0.036, 4), s * 0.041, 0.38, 0.06, { rz: -s * 0.22, ry: 0.78 })
-        ball(b, '#9ad04a', 0.0125, 1, 1, 0.6, s * 0.027, 0.325, 0.117)
-        ball(b, '#111', 0.0075, 0.6, 1.2, 0.6, s * 0.027, 0.325, 0.1225)
-        ball(b, '#f7efe2', 0.026, 0.95, 0.7, 1.4, s * 0.035, 0.018, 0.1)
-        b.tube(matte, orange, 0.024, 0.022, 0.13, s * 0.035, 0.08, 0.085, undefined, 12)
-        ball(b, orange, 0.05, 0.75, 0.9, 1.3, s * 0.075, 0.048, -0.02, { shade: stripes })
-      }
-    })
-    this.catTail = this.prop(this.cat, 0.03, 0.03, -0.14, (b) => {
-      const curve = new THREE.CatmullRomCurve3([[0, 0, 0], [0.09, -0.005, -0.03], [0.17, -0.005, 0.03], [0.19, 0, 0.12], [0.16, 0.01, 0.18]].map(([x, y, z]) => new THREE.Vector3(x, y, z)))
-      b.add(matte, orange, new THREE.TubeGeometry(curve, 24, 0.018, 10), 0, 0, 0, { shade: (x, _y, z) => (Math.sin((x + z) * 110) > 0.3 ? 0.62 : 1) })
-    })
+  private dressCat() {
+    this.cat.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose() })
+    this.cat.clear()
+    const { body, tail } = buildCat(this.m, furOf(this.look.fur), this.look.outfit as OutfitId)
+    this.cat.add(body, tail)
+    this.catTail = tail
   }
 
   reset() {
@@ -475,12 +493,7 @@ export class World {
   /** Plays out something that just happened at the till. */
   effect(e: Effect, s: Shift) {
     this.counter.effect(e, s)
-    if (e.name === 'scan') this.hands.play('scan')
-    else if (e.name === 'change') this.hands.play('give')
   }
-
-  /** Reaches out for whatever was just done. Scans and change have their own movements. */
-  reach(action: Action) { if (action.t !== 'item') this.hands.play(action.t === 'shelf' ? 'place' : action.t === 'card' || action.t === 'flavour' ? 'give' : 'press') }
 
   /** Turning shadows off is the biggest saving on a slow computer. */
   setDetail(high: boolean) {
@@ -504,14 +517,14 @@ export class World {
     this.rest = this.redraw ? 0.3 : 3
   }
 
-  sync(s: Shift, player: { x: number; z: number; walked: number }, t: number, dt: number, doing: Action | null = null) {
+  sync(s: Shift, player: { x: number; z: number; walked: number }, t: number, dt: number) {
     this.stock.show(s.stock, (pid) => s.onSale(pid))
     this.castNext(dt)
     this.drawTags(s)
-    this.light(s.power, dt)
+    this.light(s.power || !!this.showing, dt)
     this.syncGuests(s, player, dt)
     this.counter.sync(s, dt)
-    this.syncHand(s, player, dt, doing)
+    this.syncHand(s)
     this.decor.update(t, dt, this.level)
     this.syncTaxi(s, dt)
 
@@ -575,7 +588,6 @@ export class World {
     inside.floor.envMapIntensity = glassIn.envMapIntensity = inside.mirror.envMapIntensity = k
     inside.steel.envMapIntensity = k * 0.9
     inside.mist.color.setScalar(0.1 + 0.9 * k)
-    this.hands.setLight(k)
     for (const l of this.ceiling) l.intensity = tubes * k
     for (const m of this.handMaterials) m.envMapIntensity = 0.12 + 0.6 * k
     this.stock.setLight(k * glow)
@@ -657,7 +669,7 @@ export class World {
       const [px, pz] = [c.x + g.aside.x, c.z + g.aside.z]
       person.group.position.set(px, 0, pz)
       // Nobody wants to see the inside of a head
-      person.group.visible = Math.hypot(player.x - px, player.z - pz) > (person.group.visible ? 0.38 : 0.45)
+      person.group.visible = !this.showing && Math.hypot(player.x - px, player.z - pz) > (person.group.visible ? 0.38 : 0.45)
       person.carry(c.phase === 'leave' && c.served && !g.stayed && c.basket.length > 0)
       const [dx, dz] = [player.x - c.x, player.z - c.z]
       const heading = ASKING.includes(c.phase) && !c.moving && Math.hypot(dx, dz) < 2.6 ? Math.atan2(dx, dz) : c.heading
@@ -675,7 +687,7 @@ export class World {
       const angle = wrap(Math.atan2(dx, dz) - person.group.rotation.y)
       const attentive = c.phase !== 'asleep' && !c.moving && Math.hypot(dx, dz) < 3.2 && Math.abs(angle) < 1.7 && (c.phase === 'till' || c.phase === 'eating' || !!c.speech)
       person.update(dt, sitting ? (SEATS[c.seat]?.outside ? 0.02 : 0.19) : 0, attentive ? angle : 0, THREE.MathUtils.clamp((8.5 - c.z) / 4.5, 0.42, 1))
-      meal.visible = sitting
+      meal.visible = sitting && !this.showing
       const plate = `${c.seat}:${c.basket.length}`
       if (sitting && g.fed !== plate) {
         g.fed = plate
@@ -701,24 +713,22 @@ export class World {
     return new THREE.Mesh(m.geometry, m.material)
   }
 
-  /** Shows what the player is holding and what their hands are busy with. */
-  private syncHand(s: Shift, player: { x: number; z: number; walked: number }, dt: number, doing: Action | null) {
-    const cleaning = doing && ['seat', 'puddle', 'burner', 'dropoff'].includes(doing.t)
-    const pose: Pose = s.held ? 'box' : cleaning ? 'wipe' : doing?.t === 'cat' ? 'pet' : s.atTill && Math.hypot(player.x - 4.6, player.z - 1.6) < 1.7 ? 'scanner' : 'free'
-    this.hands.update(pose, dt, player.walked, Math.min(1, Math.max(0.5, this.camera.aspect)))
+  /** Shows the box the player is carrying. */
+  private syncHand(s: Shift) {
+    this.hand.visible = !this.showing
     const key = !s.held ? '' : s.held.kind === 'box' ? s.held.pid : 'delivery'
     if (key === this.handKey) return
     this.handKey = key
-    this.hands.load.clear()
+    this.hand.clear()
     if (!s.held) return
-    if (s.held.kind === 'delivery') { this.hands.load.add(this.armful); return }
+    if (s.held.kind === 'delivery') { this.hand.add(this.armful); return }
     const env = this.m.env.inside
     const card = new THREE.MeshStandardMaterial({ color: '#c39a6b', roughness: 0.85, envMap: env })
     const front = new THREE.MeshStandardMaterial({ map: canvasTexture(384, 244, cartonFace(product(s.held.pid))), roughness: 0.85, envMap: env })
     const box = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.3, 0.34), [card, card, front, card, front, card])
     ignoreShopLight(card, front)
     this.handMaterials = [card, front]
-    this.hands.load.add(box)
+    this.hand.add(box)
   }
 
   /** The taxi passes now and then, and waits outside whenever Mr. Park is in. */

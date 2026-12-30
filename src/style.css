@@ -22,7 +22,7 @@ html, body { overscroll-behavior: none; }
 [data-lang='ko'] .t > [lang='en'] { display: none; }
 [data-lang='both'] .t > [lang='ko'] { font-size: 0.88em; opacity: 0.85; }
 [lang='ko'] { word-break: keep-all; }
-[data-lang='both'] :is(#prompt, .bubble, #title h1, #title > p, #title > button, #receipt .deal, #lesson p, #wish p:not(.look), #talk .line, #talk .answers, #where, #idcard > p, #intro, #endings p, .panel h2, .panel > p, #highlight, #tomorrow p, #morning, #help li) .t > [lang] { display: block; }
+[data-lang='both'] :is(#prompt, .bubble, #title h1, #title > p, #title > button, #title .side button, #receipt .deal, #lesson p, #wish p:not(.look), #talk .line, #talk .answers, #where, #idcard > p, #intro, #endings p, .panel h2, .panel > p, #highlight, #tomorrow p, #morning, #help li) .t > [lang] { display: block; }
 
 body {
   height: 100dvh;
@@ -296,6 +296,7 @@ body[data-screen='pause'] #pause,
 body[data-screen='morning'] #morning,
 body[data-screen='summary'] #summary,
 body[data-screen='book'] #book,
+body[data-screen='style'] #style,
 body[data-screen='failed'] #failed { display: block; }
 
 /* Everything that moves here uses only transform and opacity, so it keeps going while the store is being built */
@@ -361,6 +362,7 @@ button:not(.primary, :disabled):hover { background: rgb(27 34 51 / 0.08); }
 #title button { display: block; margin-top: 0.7rem; }
 #title button.primary { margin-top: 1.6rem; padding: 0.7rem 2rem; font-size: 1.15rem; text-align: left; }
 #title button:not(.primary) { padding: 0.45rem 0; border: 0; font-weight: 400; text-align: left; text-decoration: underline; text-underline-offset: 0.2em; }
+#title .side { display: flex; gap: 2rem; }
 #title button[data-sure='yes'] { color: #ff9d7d; font-weight: 600; }
 
 .panel {
@@ -463,6 +465,44 @@ button#morning:hover { background: linear-gradient(rgb(13 20 36 / 0.55), transpa
 .heat i { width: 0.5rem; height: 0.8rem; border-radius: 60% 40% 60% 40%; background: #d8cfbb; transform: rotate(14deg); }
 .heat .hot { background: #d62f1c; }
 
+/* Making it yours: the store itself is the preview, so the panel keeps to one side of it */
+#dress-up { margin-top: 0.9rem; }
+#dress-up.new { padding: 0.8rem 1rem 1rem; border: 2px solid var(--persimmon-deep); border-radius: 6px; }
+#dress-up p { margin: 0; font-weight: 600; line-height: 1.4; }
+body[data-screen='style'] #style { display: flex; flex-direction: column; }
+#style { inset: 0 0 0 auto; width: min(27rem, 46vw); padding-right: env(safe-area-inset-right, 0px); background: var(--paper); }
+#style header { display: grid; gap: 0.7rem; padding: 1.2rem 1.4rem 0.9rem; border-bottom: 1px solid #d9d1be; }
+#style h2 { font: 400 1.7rem/1.15 var(--display); color: var(--persimmon-deep); }
+#style h3 { margin-top: 1.2rem; font: 400 1.15rem/1.2 var(--display); }
+#style-tabs { display: flex; gap: 0.4rem; }
+#style-tabs button { flex: 1; padding: 0.45rem 0.4rem; border-color: #c9c2b2; }
+#style-tabs button[aria-pressed='true'] { border-color: var(--ink); background: var(--ink); color: var(--cream); }
+#style-options { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0.9rem 1.4rem 1.4rem; }
+#style .rack { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.8rem, 1fr)); gap: 0.55rem; margin-top: 0.5rem; }
+#style .rack button { position: relative; display: grid; grid-template-rows: 2.1rem auto auto; align-content: start; gap: 0.25rem; padding: 0.4rem 0.4rem 0.45rem; border-color: #d9d1be; font-weight: 400; font-size: 0.88rem; line-height: 1.25; text-align: left; }
+[data-lang='both'] #style .rack button .t > [lang] { display: block; }
+#style .rack i { border-radius: 3px; box-shadow: inset 0 0 0 1px rgb(27 34 51 / 0.16); }
+#style .rack i.none { background: linear-gradient(to top right, transparent calc(50% - 1px), #a59d8b calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)); }
+#style .rack small { color: var(--ink-soft); font-size: 0.82rem; font-variant-numeric: tabular-nums; }
+#style .rack button[aria-pressed='true'] { border-color: var(--ink); background: #fff; font-weight: 600; }
+#style .rack button[aria-pressed='true']::after { content: '✓'; position: absolute; top: 0.65rem; right: 0.65rem; display: grid; place-items: center; width: 1.35rem; height: 1.35rem; border-radius: 50%; background: var(--ink); color: #fff; font-size: 0.8rem; line-height: 1; }
+#style .plain { width: 100%; padding: 0.45rem; }
+#style .badge { display: grid; gap: 0.4rem; }
+#style .rack + .badge { margin-top: 1.2rem; }
+#style .badge > span:first-child { font: 400 1.15rem/1.2 var(--display); }
+#style .badge .card { display: grid; grid-template-columns: auto 1fr; align-items: center; border: 2px solid var(--ink); border-radius: 6px; background: #fff; overflow: hidden; }
+#style .badge .card:focus-within { outline: 3px solid var(--ink); outline-offset: 2px; }
+#style .badge b { align-self: stretch; display: grid; place-items: center; padding: 0 0.8rem; background: var(--trim); color: #fff; font: 400 1.05rem/1 var(--display); }
+#style .badge input { width: 100%; min-width: 0; padding: 0.6rem 0.8rem; border: 0; outline: 0; background: none; color: var(--ink); font: 400 1.4rem/1.2 var(--display); user-select: text; -webkit-user-select: text; }
+#style .badge input::placeholder { color: #a59d8b; }
+#style .badge small { color: var(--ink-soft); font-size: 0.88rem; line-height: 1.35; }
+#style footer { display: grid; gap: 0.6rem; padding: 0.9rem 1.4rem calc(1.1rem + env(safe-area-inset-bottom, 0px)); border-top: 1px solid #d9d1be; }
+#style-buy { display: grid; gap: 0.35rem; font-size: 0.95rem; line-height: 1.35; }
+#style-buy button { padding: 0.5rem; border-color: #22693b; background: #22693b; color: #fff; }
+#style-buy button:hover { background: #1b552f; }
+#style :focus-visible { outline-color: var(--ink); outline-offset: 2px; }
+#style .badge input:focus-visible { outline: 0; }
+
 /* Phones and tablets */
 #stick, #use, #pause-button { display: none !important; }
 [data-input='touch'] :is(#stick, #use, #pause-button) { display: grid !important; place-items: center; position: absolute; }
@@ -512,6 +552,7 @@ button#morning:hover { background: linear-gradient(rgb(13 20 36 / 0.55), transpa
 [data-input='touch'] .choice label { min-height: 2.75rem; }
 [data-input='touch'] #title button:not(.primary) { min-height: 2.75rem; }
 [data-input='touch'] #shop li button { min-height: 2.75rem; }
+[data-input='touch'] #style button { min-height: 2.75rem; }
 
 /* Upright phones: the receipt drops below the clock, and there is room under the view for cards */
 @media (orientation: portrait) and (max-width: 640px) {
@@ -529,8 +570,28 @@ button#morning:hover { background: linear-gradient(rgb(13 20 36 / 0.55), transpa
   [data-input='touch'] #carrying { bottom: calc(var(--bottom) + 8.8rem); max-width: calc(100vw - 2rem); }
   [data-input='touch'] #toasts { bottom: calc(var(--bottom) + 12.5rem); }
   #intro { top: 24%; }
+  #style { inset: auto 0 0; width: 100%; height: 54dvh; padding: 0; border-radius: 12px 12px 0 0; }
+  #style header { grid-template-columns: auto 1fr; align-items: center; padding: 0.7rem 1rem; }
+  #style h2 { font-size: 1.25rem; }
+  #style-options { padding: 0.7rem 1rem 1rem; }
+  #style footer { padding: 0.55rem 1rem calc(0.7rem + env(safe-area-inset-bottom, 0px)); }
   #title .keys div { grid-template-columns: 8rem 1fr; }
 }
+/* Where there is little height to spare the two buttons share a row, which leaves room for the choices */
+@media (max-height: 460px), (orientation: portrait) and (max-width: 640px) {
+  #style footer { grid-template-columns: 1fr 1fr; gap: 0.4rem 0.6rem; }
+  #style-buy { display: contents; }
+  #style footer p { grid-column: 1 / -1; font-size: 0.88rem; }
+  #style-buy button + p { order: -1; }
+  #style footer button { padding: 0.35rem 0.5rem; font-size: 0.95rem; }
+  #style-tabs button { padding: 0.3rem 0.4rem; font-size: 0.92rem; line-height: 1.2; }
+  #style-buy[hidden] + #style-done, #style-buy:not(:has(button)) + #style-done { grid-column: 1 / -1; }
+}
+@media (max-height: 600px) {
+  #style-buy button + p { display: none; }
+  #style .rack button { grid-template-rows: 1.4rem auto auto; }
+}
+@media (max-height: 600px) and (orientation: portrait) and (max-width: 640px) { #style { height: 64dvh; } }
 /* Phones on their side */
 @media (max-height: 460px) {
   [data-input='touch'] #stick { width: 6rem; height: 6rem; }
@@ -540,6 +601,10 @@ button#morning:hover { background: linear-gradient(rgb(13 20 36 / 0.55), transpa
   [data-input='touch'] #lesson p { margin: 0.2rem 0 0; }
   [data-input='touch'] #lesson strong { font-size: 1rem; }
   #intro { top: 12%; }
+  #style header { grid-template-columns: auto 1fr; align-items: center; padding: 0.5rem 1rem; }
+  #style h2 { font-size: 1.15rem; }
+  #style-options { padding: 0.5rem 1rem; }
+  #style footer { padding: 0.5rem 1rem calc(0.5rem + env(safe-area-inset-bottom, 0px)); }
   /* Cards sit to one side, so the person talking stays in view */
   #talk, #where { left: auto; right: var(--right); width: min(25rem, 44vw); max-height: calc(100dvh - 5.4rem); overflow-y: auto; pointer-events: auto; transform: none; }
   [data-input='touch'] #talk .line { font-size: 0.95rem; }

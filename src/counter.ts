@@ -3,7 +3,7 @@ import { Builder } from './build'
 import { WON, type ProductId } from './data'
 import type { Action, Effect, Shift } from './game'
 import type { Materials } from './materials'
-import { PALETTE, canvasTexture, text } from './paint'
+import { BRAND, canvasTexture, text } from './paint'
 
 const TOP = 0.974
 const TRAY = { x: 3.42, y: 0.994, z: 1.6 }
@@ -99,7 +99,7 @@ export class Counter {
       const side = (_x: number, y: number) => 0.84 + 0.16 * (y / 0.3 + 0.5)
       b.add(matte, '#fbfaf5', new THREE.CylinderGeometry(0.15, 0.125, 0.3, 22, 3, true).scale(1, 1, 0.72), 0, 0.15, 0, { shade: side })
       b.add(matte, '#e9e4d6', new THREE.CylinderGeometry(0.147, 0.122, 0.298, 22, 1, true).scale(-1, 1, 0.72), 0, 0.151, 0)
-      b.add(matte, PALETTE.persimmon, new THREE.CylinderGeometry(0.1422, 0.1372, 0.07, 22, 1, true).scale(1.006, 1, 0.728), 0, 0.17, 0)
+      b.add(matte, '@main', new THREE.CylinderGeometry(0.1422, 0.1372, 0.07, 22, 1, true).scale(1.006, 1, 0.728), 0, 0.17, 0)
       for (const s of [-1, 1]) b.add(matte, '#fbfaf5', new THREE.TorusGeometry(0.055, 0.008, 6, 14, Math.PI), 0, 0.3, s * 0.1)
     })
   }
@@ -122,6 +122,9 @@ export class Counter {
     this.moves = this.moves.filter((x) => x.o !== o)
     this.moves.push({ o, from: o.position.clone(), to: new THREE.Vector3(to.x, to.y, to.z), t: 0, wait: 0, time: this.calm ? time * 0.5 : time, hop: 0, spin: o.rotation.y, turn: 0, size: [o.scale.x, o.scale.x], ...extra, ...(this.calm ? { hop: 0, turn: 0 } : {}) })
   }
+
+  /** Draws the till's screen again, after its colours change. */
+  repaint() { this.screen.shown = '?' }
 
   private step(dt: number) {
     const finished: Move[] = []
@@ -281,7 +284,7 @@ export class Counter {
     const o = this.made((b) => {
       b.round(matte, '#bd9361', 0.34, 0.24, 0.38, 0, 0.12, 0, 0.006)
       b.box(matte, '#dcc79a', 0.345, 0.243, 0.05, 0, 0.12, 0)
-      if (done) { b.box(matte, '#ffffff', 0.17, 0.002, 0.12, 0.06, 0.2425, 0.1); b.box(matte, '#2a2a2a', 0.12, 0.002, 0.03, 0.06, 0.2435, 0.12); b.box(matte, PALETTE.persimmon, 0.17, 0.002, 0.02, 0.06, 0.2435, 0.05) }
+      if (done) { b.box(matte, '#ffffff', 0.17, 0.002, 0.12, 0.06, 0.2425, 0.1); b.box(matte, '#2a2a2a', 0.12, 0.002, 0.03, 0.06, 0.2435, 0.12); b.box(matte, BRAND.main, 0.17, 0.002, 0.02, 0.06, 0.2435, 0.05) }
     })
     o.position.set(3.55, TOP, 1.05)
     const pad = this.pad({ t: 'parcel' }, o, 1.05)
@@ -297,7 +300,7 @@ export class Counter {
     g.fillStyle = s.power ? '#f4f1ea' : '#050607'
     g.fillRect(0, 0, 384, 256)
     if (s.power) {
-      g.fillStyle = PALETTE.persimmon
+      g.fillStyle = BRAND.main
       g.fillRect(0, 0, 384, 50)
       text(g, '또와25 POS', 16, 27, 30, '#fff', { align: 'left' })
       text(g, c ? '합계 Total' : '어서 오세요', 192, 98, 34, '#4b5262')

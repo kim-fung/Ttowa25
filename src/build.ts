@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { Rect } from './layout'
-import { HANDHELD, type Draw } from './paint'
+import { HANDHELD, usesBrand, type Draw } from './paint'
 
 export interface Place { rx?: number; ry?: number; rz?: number; /** Brightness by local position, for soft contact shading. */ shade?: (x: number, y: number, z: number) => number }
 
@@ -46,6 +46,26 @@ function softBox(w: number, h: number, d: number, r: number): THREE.BufferGeomet
   return geo
 }
 
+/** Colours the player can change. A Builder takes them by name, as in '@wall', and they can be changed after everything is merged. */
+const dyes: Record<string, THREE.Color> = {}
+const dyed: { name: string; at: THREE.BufferAttribute; from: number; shades: Float32Array }[] = []
+
+export function dye(colours: Record<string, string>) {
+  const changed = new Set<string>()
+  for (const [name, hex] of Object.entries(colours)) {
+    const c = new THREE.Color(hex)
+    if (dyes[name]?.equals(c)) continue
+    dyes[name] = c
+    changed.add(name)
+  }
+  for (const { name, at, from, shades } of dyed) {
+    if (!changed.has(name)) continue
+    const { r, g, b } = dyes[name]
+    shades.forEach((s, i) => at.setXYZ(from + i, r * s, g * s, b * s))
+    at.needsUpdate = true
+  }
+}
+
 /**
  * Collects static shapes and joins everything that shares a material into one mesh.
  * Colour lives in the vertices, so a whole room of plain surfaces costs a handful of draw calls.
@@ -53,6 +73,7 @@ function softBox(w: number, h: number, d: number, r: number): THREE.BufferGeomet
 export class Builder {
   private parts = new Map<THREE.Material, THREE.BufferGeometry[]>()
   private origin = new THREE.Matrix4()
+  private dyed = new Map<THREE.BufferGeometry, { name: string; shades: Float32Array }>()
 
   /** Everything added inside `build` is placed relative to this point. */
   at(x: number, y: number, z: number, ry: number, build: () => void) {
@@ -65,12 +86,15 @@ export class Builder {
   add(m: THREE.Material, color: string, source: THREE.BufferGeometry, x: number, y: number, z: number, o: Place = {}) {
     const geo = source.clone()
     const p = geo.attributes.position
-    const c = new THREE.Color(color)
+    const name = color.startsWith('@') ? color.slice(1) : ''
+    const c = name ? dyes[name] : new THREE.Color(color)
     const colors = new Float32Array(p.count * 3)
+    const shades = new Float32Array(p.count)
     for (let i = 0; i < p.count; i++) {
-      const s = o.shade ? o.shade(p.getX(i), p.getY(i), p.getZ(i)) : 1
+      const s = (shades[i] = o.shade ? o.shade(p.getX(i), p.getY(i), p.getZ(i)) : 1)
       colors.set([c.r * s, c.g * s, c.b * s], i * 3)
     }
+    if (name) this.dyed.set(geo, { name, shades })
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3))
     if (!geo.index) geo.setIndex([...Array(p.count).keys()])
     geo.clearGroups()
@@ -120,9 +144,16 @@ export class Builder {
       mesh.receiveShadow = true
       mesh.castShadow = casts
       parent.add(mesh)
-      for (const g of list) g.dispose()
+      let from = 0
+      for (const g of list) {
+        const d = this.dyed.get(g)
+        if (d) dyed.push({ ...d, at: mesh.geometry.attributes.color as THREE.BufferAttribute, from })
+        from += g.attributes.position.count
+        g.dispose()
+      }
     }
     this.parts.clear()
+    this.dyed.clear()
   }
 }
 
@@ -134,6 +165,7 @@ export class SignSheet {
   private y = 0
   private row = 0
   private size: number
+  private branded: (() => void)[] = []
 
   constructor(size = 2048) {
     this.size = size
@@ -152,14 +184,17 @@ export class SignSheet {
     const [pw, ph] = [Math.round(px), Math.round((px * h) / w)]
     if (this.x + pw > this.size) { this.x = 0; this.y += this.row + 4; this.row = 0 }
     if (this.y + ph > this.size) throw new Error('Sign sheet is full')
-    const g = this.g
-    g.save()
-    g.beginPath()
-    g.rect(this.x, this.y, pw, ph)
-    g.clip()
-    g.translate(this.x, this.y)
-    draw(g, pw, ph)
-    g.restore()
+    const [g, x, y] = [this.g, this.x, this.y]
+    const paint = () => {
+      g.save()
+      g.beginPath()
+      g.rect(x, y, pw, ph)
+      g.clip()
+      g.translate(x, y)
+      draw(g, pw, ph)
+      g.restore()
+    }
+    if (usesBrand(paint)) this.branded.push(paint)
     const geo = new THREE.PlaneGeometry(w, h)
     const uv = geo.attributes.uv
     for (let i = 0; i < uv.count; i++) uv.setXY(i, (this.x + 1 + uv.getX(i) * (pw - 2)) / this.size, 1 - (this.y + 1 + (1 - uv.getY(i)) * (ph - 2)) / this.size)
@@ -167,6 +202,12 @@ export class SignSheet {
     this.row = Math.max(this.row, ph)
     this.texture.needsUpdate = true
     return geo
+  }
+
+  /** Paints every sign in the store's own colours again. */
+  repaint() {
+    for (const paint of this.branded) paint()
+    this.texture.needsUpdate = true
   }
 }
 

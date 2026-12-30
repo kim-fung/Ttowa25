@@ -24,8 +24,8 @@ The street fills up over your first few nights, with night nurses, delivery ride
 | **Work the till.** Scan, take payment, hand over the bag. | **Recommend a ramyeon.** People say what they feel like, and you find the flavour that fits. |
 | ![A lost child in the jelly aisle](docs/child.jpg) | ![Two regulars at the window under a neon sign](docs/window.jpg) |
 | **Help people out.** A lost child, a sleeper at the window, someone who can't find the seaweed. | **Get to know the regulars.** Four people, ten nights and two endings shaped by what you say. |
-| ![The store in the first snow](docs/snow.jpg) | ![Cherry blossom outside the store](docs/spring.jpg) |
-| **Stay for the seasons.** Six special nights, from cherry blossom to Christmas. | **Make it yours.** Spend your profit on equipment, new products and decorations. |
+| ![The store in the first snow](docs/snow.jpg) | ![Choosing mint signs, sage walls and a terrazzo floor](docs/makeover.jpg) |
+| **Stay for the seasons.** Six special nights, from cherry blossom to Christmas. | **Make it yours.** Choose the signs, walls and floor, put your name on the badge, and name and dress the cat. Your profit also buys equipment, new products and decorations. |
 | ![A cork board with a receipt, a paw print and a child's drawing](docs/board.jpg) | ![Sunrise over the store at 6am](docs/morning.jpg) |
 | **Fill the board.** Ten keepsakes from the people you've helped go up by the till and stay there. | **See the sun come up.** Every morning has a memory, a look at tomorrow and a postcard to send. |
 
@@ -74,7 +74,7 @@ TypeScript, [Vite](https://vite.dev) and [three.js](https://threejs.org). The st
 | `data.ts`, `story.ts` | Products, flavours, prices, regulars, nights and seasons. Start here to change the game. |
 | `game.ts`, `save.ts`, `layout.ts` | The rules, saved progress and floor plan, with no 3D code |
 | `tips.ts` | The one-time tips that introduce each feature |
-| `world.ts`, `hands.ts`, `counter.ts`, `people.ts`, `aside.ts` | Everything that moves |
+| `world.ts`, `cat.ts`, `counter.ts`, `people.ts`, `aside.ts` | Everything that moves |
 | `extras.ts` | Keepsakes, the manager's nightly favour, things customers notice and tomorrow's forecast |
 | `store.ts`, `street.ts`, `decor.ts`, `board.ts` | The store, the street, decorations, seasonal looks and the keepsake board |
 | `packs.ts`, `stock.ts` | Packaging and how it fills the shelves |

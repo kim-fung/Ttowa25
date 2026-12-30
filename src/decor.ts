@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { Builder, ignoreShopLight, type Place } from './build'
 import type { DecorId } from './data'
 import { CEILING, type Materials } from './materials'
-import { PEN, canvasTexture, lottery, shade, text, type Draw } from './paint'
+import { BRAND, PEN, canvasTexture, lottery, shade, text, type Draw } from './paint'
 import type { SeasonId } from './story'
 
 /** Where the cat sleeps once it moves in. */
@@ -206,7 +206,7 @@ export class Decor {
     const { matte, paper, notes } = this.m.inside
     const people: [string, string, string, string, string][] = [
       ['#bcd6e6', '#f3c6a2', '#2b1f1b', '#4d6b4a', '합격!'], ['#f2d5b2', '#e6b48e', '#8d8a86', '#3f4a63', '첫 빵'], ['#e6c6d2', '#f6d0b0', '#3a2a24', '#7d3448', '칼퇴'],
-      ['#cfe6c9', '#e6b48e', '#bdb7b1', '#c9566e', '옥자♥다나'], ['#ffe6a8', '#d98a3d', '#d98a3d', '#d98a3d', '우리 고양이'], ['#c9c2e6', '#f3c6a2', '#1d1a19', '#e8552b', '첫 출근'],
+      ['#cfe6c9', '#e6b48e', '#bdb7b1', '#c9566e', '옥자♥다나'], ['#ffe6a8', '', '', '', '우리 고양이'], ['#c9c2e6', '#f3c6a2', '#1d1a19', '#e8552b', '첫 출근'],
     ]
     people.forEach(([bg, skin, hair, top, label], i) => {
       const cat = i === 4
@@ -219,14 +219,14 @@ export class Decor {
         g.fillRect(0, 0, w, h)
         g.fillStyle = 'rgba(255,255,255,.5)'
         g.fillRect(w * 0.12, h * 0.1, w * 0.2, h * 0.3)
-        g.fillStyle = top
+        g.fillStyle = cat ? BRAND.fur : top
         g.beginPath(); g.ellipse(w / 2, h * 0.8, w * 0.27, h * 0.2, 0, 0, 7); g.fill()
-        g.fillStyle = hair
+        g.fillStyle = cat ? BRAND.fur : hair
         if (cat) for (const s of [-1, 1]) { g.beginPath(); g.moveTo(w * (0.5 + s * 0.2), h * 0.36); g.lineTo(w * (0.5 + s * 0.2), h * 0.17); g.lineTo(w * (0.5 + s * 0.05), h * 0.28); g.fill() }
         else { g.beginPath(); g.arc(w / 2, h * 0.36, w * 0.235, 0, 7); g.fill() }
-        g.fillStyle = skin
+        g.fillStyle = cat ? BRAND.fur : skin
         g.beginPath(); g.ellipse(w / 2, h * 0.42, w * 0.2, h * 0.16, 0, 0, 7); g.fill()
-        g.strokeStyle = g.fillStyle = '#2b1c18'
+        g.strokeStyle = g.fillStyle = cat && BRAND.fur < '#5' ? '#fff3dc' : '#2b1c18'
         g.lineWidth = 3
         for (const s of [-1, 1]) { g.beginPath(); if (i % 2) { g.arc(w * (0.5 + s * 0.08), h * 0.42, 6, Math.PI * 1.1, Math.PI * 1.9); g.stroke() } else { g.arc(w * (0.5 + s * 0.08), h * 0.41, 4.2, 0, 7); g.fill() } }
         g.beginPath(); g.arc(w / 2, h * 0.455, 7, 0.2, Math.PI - 0.2); g.stroke()

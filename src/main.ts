@@ -10,11 +10,12 @@ import { Shift, type Action, type Prompt } from './game'
 import { HANDHELD } from './paint'
 import { Pace, ladder, type Step } from './pace'
 import { Player } from './player'
-import { afterShift, arrange, buy, loadSave, newSave, perks, storeSave } from './save'
+import { afterShift, arrange, buy, loadSave, newSave, owns, perks, rename, storeSave, wear, type Trying } from './save'
+import type { Part } from './looks'
 import type { KeepsakeId } from './extras'
 import { postcard, send } from './postcard'
 import { Touch, type Point } from './touch'
-import { UI, type Screen } from './ui'
+import { UI, type Screen, type StyleTab } from './ui'
 import { World } from './world'
 
 const REACH = 2.5
@@ -48,7 +49,8 @@ async function boot() {
 
   const calm = matchMedia('(prefers-reduced-motion: reduce)')
   const camera = new THREE.PerspectiveCamera(68, 1, 0.05, 120)
-  const world = new World(renderer, camera, calm.matches)
+  let save = loadSave()
+  const world = new World(renderer, camera, calm.matches, save.look)
   await ui.loaded(0.3)
   try {
     await world.load((share) => ui.loaded(0.3 + share * 0.45))
@@ -65,7 +67,6 @@ async function boot() {
   /** What a finger is resting on. Everyone else aims with the middle of the screen. */
   let finger: { at: THREE.Vector2; until: number } | null = null
 
-  let save = loadSave()
   let shift = new Shift(perks(save))
   let screen: Screen = 'loading'
   let using = false
@@ -94,6 +95,7 @@ async function boot() {
   const resize = () => {
     renderer.setDrawingBufferSize(innerWidth, innerHeight, scale)
     fitView()
+    if (screen === 'style') pose()
     stale = 2
   }
   const show = (step: Step) => {
@@ -176,6 +178,80 @@ async function boot() {
     go('book')
   }
   const closeBook = () => { if (from === 'playing') resume(); else go(from) }
+
+  /* Making it yours. Whatever is owned is kept at once, and the rest is only tried on until it is paid for. */
+  let trying: Trying = {}
+  let tab: StyleTab = 'store'
+  let outside = false
+  let before = { look: '', position: camera.position.clone(), turn: camera.quaternion.clone() }
+  const VIEWS = { store: [2.95, 1.95, 3.45, -3.6, 0.55, -0.2], front: [0.4, 1.7, 14, 0.4, 2.3, 4], cat: [0.33, 1.16, 3.42, 0.55, 1.0, 4.12] }
+  const roomLook = () => [save.look.colours, save.look.wall, save.look.floor].join()
+  /** Stands somewhere with a good view, in whatever part of the screen the panel leaves free. */
+  const pose = () => {
+    const view = tab === 'store' && outside ? 'front' : tab
+    const [x, y, z, tx, ty, tz] = VIEWS[view]
+    world.showing = view
+    camera.position.set(x, y, z)
+    camera.lookAt(tx, ty, tz)
+    const { width, height } = document.getElementById('style')!.getBoundingClientRect()
+    const below = width > innerWidth * 0.9
+    camera.setViewOffset(innerWidth, innerHeight, below ? 0 : width / 2, below ? height / 2 : 0, innerWidth, innerHeight)
+  }
+  const hasCat = () => save.cat || shift.cat === 'friend'
+  const dressUp = () => {
+    world.style({ ...save.look, ...trying })
+    ui.style({ save, trying, tab, cat: hasCat(), outside })
+  }
+  const openStyle = () => {
+    from = screen
+    before = { look: roomLook(), position: camera.position.clone(), turn: camera.quaternion.clone() }
+    trying = {}
+    tab = hasCat() && !save.look.cat && save.night > 2 ? 'cat' : 'store'
+    outside = false
+    dressUp()
+    go('style')
+    pose()
+  }
+  const closeStyle = () => {
+    trying = {}
+    world.style(save.look)
+    world.showing = null
+    camera.clearViewOffset()
+    camera.position.copy(before.position)
+    camera.quaternion.copy(before.turn)
+    // Shiny things still mirror the old colours until they are photographed again
+    if (before.look !== roomLook()) world.restore()
+    if (from === 'title') ui.title(save)
+    if (from === 'summary') ui.shop(save)
+    go(from)
+    document.getElementById(`${from}-style`)?.focus({ preventScroll: true })
+  }
+  ui.onStyle = ({ tab: next, pick, buy: pay, outside: turn }) => {
+    const active = document.activeElement as HTMLElement | null
+    const { part, pick: id, set, tab: tabbed } = active?.dataset ?? {}
+    if (next && next !== tab) { tab = next; trying = {}; document.getElementById('style-options')!.scrollTop = 0 }
+    if (turn) outside = !outside
+    if (pick) {
+      trying = { ...trying, ...pick }
+      // A matching set stays together until all of it is yours
+      const parts = Object.keys(pick) as Part[]
+      const mine = parts.every((p) => owns(save, p, trying[p]!)) ? parts : []
+      if (mine.length) save = wear(save, Object.fromEntries(mine.map((p) => [p, trying[p]])))
+      for (const p of mine) delete trying[p]
+    }
+    if (pay) {
+      const paid = wear(save, trying)
+      if (paid !== save) { save = paid; trying = {} }
+    }
+    if (pick || pay) keep()
+    dressUp()
+    pose()
+    // The buttons were just drawn again, so go back to the one that was pressed
+    const again = part ? `[data-part="${part}"][data-pick="${id}"]` : set ? `[data-set="${set}"]` : tabbed ? `[data-tab="${tabbed}"]` : turn ? '[data-outside]' : pay ? '#style-done' : ''
+    if (again) document.querySelector<HTMLElement>(again)?.focus({ preventScroll: true })
+  }
+  ui.onName = (who, name) => { save = rename(save, who, name); shift.rename(save.look.you, save.look.cat); keep() }
+
   /** Saves, and says so on the morning screen if the browser refuses. */
   const keep = () => { document.getElementById('unsaved')!.hidden = storeSave(save) }
   const ambience = (rain = false) => {
@@ -250,6 +326,8 @@ async function boot() {
     keep()
     shift = new Shift(perks(save))
     world.dress(save.shown, shift, save.keepsakes)
+    world.style(save.look)
+    world.restore()
     ui.title(save)
     document.getElementById('start')!.focus()
   })
@@ -270,6 +348,8 @@ async function boot() {
     document.querySelector<HTMLElement>(`[data-show="${id}"]`)?.focus({ preventScroll: true })
   }
   for (const el of document.querySelectorAll('[data-book]')) el.addEventListener('click', openBook)
+  for (const el of document.querySelectorAll('[data-style]')) el.addEventListener('click', openStyle)
+  document.getElementById('style-done')!.addEventListener('click', closeStyle)
   document.getElementById('book-close')!.addEventListener('click', closeBook)
 
   const press = () => {
@@ -347,12 +427,13 @@ async function boot() {
     }
     act(found.action)
   }
-  const act = (action: Action) => { world.reach(action); shift.perform(action) }
+  const act = (action: Action) => shift.perform(action)
   canvas.addEventListener('mousedown', (e) => { if (screen === 'playing' && e.button === 0) press() })
   addEventListener('mouseup', release)
   addEventListener('keyup', (e) => { if (e.code === 'KeyE') release() })
   addEventListener('keydown', (e) => {
     if (screen === 'book' && (e.code === 'Escape' || e.code === 'KeyB')) { closeBook(); e.preventDefault(); return }
+    if (screen === 'style' && e.code === 'Escape' && !e.isComposing) { closeStyle(); e.preventDefault(); return }
     if (screen !== 'playing') return
     if (e.code === 'KeyE' && !e.repeat) press()
     else if (e.code === 'Escape') pause()
@@ -387,7 +468,7 @@ async function boot() {
     return info
   }
 
-  function interact(dt: number): Action | null {
+  function interact(dt: number) {
     if (finger && performance.now() > finger.until) finger = null
     const at = shift.talk ? null : aim()
     const key = at ? JSON.stringify(at.action) : ''
@@ -401,7 +482,6 @@ async function boot() {
       } else if (!spent) { act(at.action); spent = true }
     }
     ui.prompt(at?.prompt ?? null, at?.prompt.hold ? progress : 0)
-    return at && using && at.prompt.hold ? at.action : null
   }
 
   /** Distance to someone, and which side they are on. */
@@ -426,7 +506,6 @@ async function boot() {
     const real = timer.getDelta()
     const dt = Math.min(real, 0.1)
     const t = timer.getElapsed()
-    let doing: Action | null = null
     if (screen === 'playing') {
       watchSpeed(real)
       const friend = shift.find(shift.talk?.id)
@@ -435,7 +514,7 @@ async function boot() {
       else player.update(dt)
       camera.updateMatrixWorld()
       if (Math.floor(player.walked / 0.72) !== stride) { stride = Math.floor(player.walked / 0.72); sound.play('step') }
-      doing = interact(dt)
+      interact(dt)
       const nearTill = camera.position.distanceTo(TILL) < 2.6
       shift.atCounter = nearTill
       if (player.walked > 2.5) shift.learn('walk')
@@ -463,8 +542,8 @@ async function boot() {
     if (screen === 'morning' && now > dawnEnds) wakeUp()
     const still = ['pause', 'summary', 'book'].includes(screen)
     if (still && stale-- <= 0) return
-    const { x, z } = screen === 'title' || screen === 'morning' ? { x: 99, z: 99 } : camera.position
-    world.sync(shift, { x, z, walked: player.walked }, t, still ? 0 : dt, doing)
+    const { x, z } = screen === 'title' || screen === 'morning' || screen === 'style' ? { x: 99, z: 99 } : camera.position
+    world.sync(shift, { x, z, walked: player.walked }, t, still ? 0 : dt)
     renderer.render(world.scene, camera)
   }
 

@@ -1,13 +1,17 @@
 import * as THREE from 'three'
+import { COLOURS, FURS } from './looks'
 
-export const PALETTE = {
-  persimmon: '#e8552b',
-  deep: '#b93c17',
-  cream: '#fff3dc',
-  navy: '#141c2e',
-  steel: '#c9ced3',
-  white: '#f3f2ee',
-}
+const chosen = { colours: COLOURS[0], fur: FURS[0] }
+let used = false
+const live = (read: () => string) => ({ get: () => { used = true; return read() }, enumerable: true })
+/** The store's colours and the cat's, as the player chose them. Pictures that use one are painted again when it changes. */
+export const BRAND = Object.defineProperties({}, {
+  main: live(() => chosen.colours.main), deep: live(() => chosen.colours.deep), stripe: live(() => chosen.colours.stripe), dark: live(() => chosen.colours.dark),
+  fur: live(() => chosen.fur.base), furLight: live(() => chosen.fur.light),
+}) as Readonly<Record<'main' | 'deep' | 'stripe' | 'dark' | 'fur' | 'furLight', string>>
+export const chooseBrand = (colours: typeof chosen.colours, fur: typeof chosen.fur) => { Object.assign(chosen, { colours, fur }) }
+/** Paints something, and reports whether it used any of those colours. */
+export const usesBrand = (paint: () => void): boolean => { used = false; paint(); return used }
 
 const FONT = '"Do Hyeon", "Malgun Gothic", sans-serif'
 /** For anything a person in the store wrote by hand. */
@@ -93,12 +97,12 @@ export function environments(renderer: THREE.WebGLRenderer, old: THREE.WebGLRend
     for (const x of [-4, -1.4, 1.4, 4]) add('#fffcf6', 10.5, 0.4, 0.05, 10, x, 2.6, 0)
     add('#fffdf8', 0.8, 12, 0.05, 12, 0, 2.95, 0)
     add('#a7a39c', 0.4, 12, 0.05, 12, 0, -2.9, 0)
-    add(PALETTE.persimmon, 0.7, 11.8, 0.3, 0.05, 0, 1.9, -5.9)
+    add(BRAND.main, 0.7, 11.8, 0.3, 0.05, 0, 1.9, -5.9)
   }, '#c9cacb', 0.36, old[0])
   const outside = bake((add) => {
     add('#131a2a', 1, 12, 0.05, 12, 0, 2.9, 0)
     add('#fff6e8', 3, 9, 1.8, 0.05, 0, -0.6, -5.8)
-    add(PALETTE.persimmon, 2.6, 9, 0.6, 0.05, 0, 0.9, -5.8)
+    add(BRAND.main, 2.6, 9, 0.6, 0.05, 0, 0.9, -5.8)
     add('#ffb35c', 6, 0.4, 0.4, 0.4, 4, 2, 3)
     add('#59c7a0', 1.6, 0.05, 1.2, 1, 5.8, 0, 3)
     add('#ff7f66', 1.6, 1.4, 0.5, 0.05, -3, 0.4, 5.8)

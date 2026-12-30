@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { BOOK_REWARDS, BORN_BY, CASH_KEYS, CUSTOMERS, DECOR, FLAVOURS, FRESH, LOCKED, NIGHT_OWLS, PRODUCTS, RULES, UPGRADES, WISHES, areaOf, named, type ProductId } from './data'
 import { KEEPSAKES, REMARKS, forecast, keepsakes } from './extras'
 import { Shift, pieces, type Customer, type ShiftOptions } from './game'
-import { ASK_SPOT, TASTE_SPOT, BREAKER, BURNERS, CAT, COOK_WAIT, CRATES, CUBBIES, CUBBY, DROPOFF, PLAYER_START, PUDDLES, QUEUE, SEATS, SEAT_WAIT, SHELVES, SOLID, STATION, STREET, blocked, findPath } from './layout'
-import { afterShift, arrange, buy, ending, newSave, parseSave, perks } from './save'
+import { ASK_SPOT, BASKETS, TASTE_SPOT, BREAKER, BURNERS, CAT, COOK_WAIT, CRATES, CUBBIES, CUBBY, DROPOFF, PLAYER_START, PUDDLES, QUEUE, SEATS, SEAT_WAIT, SHELVES, SOLID, STATION, STREET, blocked, findPath } from './layout'
+import { afterShift, arrange, buy, ending, lookCost, newSave, owns, parseSave, perks, rename, wear } from './save'
+import { OPTIONS, PARTS, SETS, cleanName, lookNews } from './looks'
 import { CHAPTER_ONE, NIGHTS, REGULARS, SEASONS, TUTORIAL, type Night, type RegularId } from './story'
 import { TIPS, type TipId } from './tips'
 
@@ -48,6 +49,98 @@ describe('store layout', () => {
       expect(near.length, JSON.stringify(p)).toBeGreaterThan(0)
       expect(findPath(PLAYER_START, near[0])).not.toBeNull()
     }
+  })
+})
+
+describe('the shopping baskets', () => {
+  it('stand by the door, clear of the way to and from the till', () => {
+    // The end of the counter, the gap behind it and the whole of the queue, for someone as wide as the player
+    for (let x = 2.2; x <= 5; x += 0.1) for (const z of [-0.7, -0.9, -1.2]) expect(blocked(x, z, 0.26)).toBe(false)
+    for (const q of QUEUE) expect(Math.hypot(q.x - (BASKETS.x0 + BASKETS.x1) / 2, q.z - (BASKETS.z0 + BASKETS.z1) / 2)).toBeGreaterThan(1)
+    // There is still room to come in and go out
+    for (let x = 1.45; x <= 2.4; x += 0.1) for (let z = 3.4; z <= 5; z += 0.1) expect(blocked(x, z, 0.26)).toBe(false)
+  })
+})
+
+describe('making it yours', () => {
+  const rich = { ...newSave(), night: 6, money: 200_000 }
+
+  it('gives every part something free to change to on the first night', () => {
+    for (const part of PARTS) {
+      expect(owns(newSave(), part, newSave().look[part])).toBe(true)
+      expect(OPTIONS[part].filter((o) => owns(newSave(), part, o.id)).length).toBeGreaterThan(1)
+      expect(new Set(OPTIONS[part].map((o) => o.id)).size).toBe(OPTIONS[part].length)
+    }
+  })
+
+  it('charges once for a set, and only for the parts not owned yet', () => {
+    const { look } = SETS.find((s) => s.id === 'hanok')!
+    const first = lookCost(rich, look)
+    expect(first).toEqual({ price: 65_000, after: 0 })
+    const done = wear(rich, look)
+    expect(done.money).toBe(135_000)
+    expect(done.look).toMatchObject(look)
+    expect(lookCost(done, look).price).toBe(0)
+    expect(wear(wear(done, SETS[0].look), look).money).toBe(135_000)
+  })
+
+  it('changes nothing when there is not enough money or it is too early', () => {
+    const poor = { ...rich, money: 24_999 }
+    expect(wear(poor, { floor: 'oak', wall: 'butter' })).toBe(poor)
+    expect(wear(rich, { colours: 'gold' })).toBe(rich)
+    expect(wear({ ...rich, night: 11 }, { colours: 'gold' }).look.colours).toBe('gold')
+  })
+
+  it('lets free things change even after a night at a loss', () => {
+    expect(wear({ ...rich, money: -500 }, { wall: 'sky' })).toMatchObject({ money: -500, look: { wall: 'sky' } })
+  })
+
+  it('survives saving, and ignores anything made up or not paid for', () => {
+    const save = rename(rename(wear(rich, { floor: 'oak', fur: 'calico' }), 'you', '지우'), 'cat', 'Mandu')
+    expect(parseSave(JSON.stringify(save))).toMatchObject({ money: save.money, look: save.look, wardrobe: ['floor:oak'] })
+    const cheat = parseSave(JSON.stringify({ ...save, wardrobe: ['floor:gold', 7], look: { ...save.look, floor: 'oak', wall: 'lava', outfit: 4 } }))
+    expect(cheat.wardrobe).toEqual([])
+    expect(cheat.look).toMatchObject({ floor: 'tiles', wall: 'cream', outfit: 'none', fur: 'calico', you: '지우' })
+    const { look: _, wardrobe: __, ...old } = save
+    expect(parseSave(JSON.stringify(old)).look).toEqual(newSave().look)
+  })
+
+  it('keeps names short and harmless', () => {
+    expect(cleanName('  <img src=x onerror="alert(1)">  ')).not.toMatch(/[<>"=&]/)
+    expect(cleanName('Mary-Jane O\'Neil the third')).toBe("Mary-Jane O'")
+    expect(cleanName('지우   씨')).toBe('지우 씨')
+    expect(cleanName('🐈')).toBe('')
+    expect(cleanName(undefined)).toBe('')
+  })
+
+  it('puts names to use in the store', () => {
+    const goodbyes = (extra: Parameters<Shift['spawn']>[0]) => Array.from({ length: 40 }, (_, seed) => {
+      const s = make(seed, { you: 'Jiwoo' })
+      const c = customerAtTill(s, ['milk'], extra)
+      scanAll(s)
+      s.perform({ t: 'card' })
+      return c.speech!.en.includes('Jiwoo')
+    }).filter(Boolean).length
+    // Now and then from most people, and more often from regulars
+    const [some, more] = [goodbyes({}), goodbyes({ regular: 'sora' })]
+    expect(some).toBeGreaterThan(0)
+    expect(some).toBeLessThan(20)
+    expect(more).toBeGreaterThan(some)
+    const pet = (o: ShiftOptions) => make(1, { cat: true, ...o }).describe({ t: 'cat' })?.text
+    expect(pet({ catName: 'Mandu' })).toMatchObject({ en: 'Pet Mandu', ko: 'Mandu 쓰다듬기' })
+    expect(pet({})?.en).toBe('Pet the cat')
+    const s = make(1, { cat: true })
+    s.rename('', 'Mandu')
+    expect(s.describe({ t: 'cat' })?.text.en).toBe('Pet Mandu')
+  })
+
+  it('mentions it after the first night, then only when there is something new', () => {
+    const { look } = newSave()
+    expect(lookNews({ night: 2, cat: false, look })?.en).toContain('badge')
+    expect(lookNews({ night: 3, cat: false, look })).toBeNull()
+    expect(lookNews({ night: 4, cat: true, look })?.en).toContain('name')
+    expect(lookNews({ night: 5, cat: true, look: { ...look, cat: 'Mandu' } })).toBeNull()
+    expect(lookNews({ night: 11, cat: true, look: { ...look, cat: 'Mandu' } })?.en).toContain('gold')
   })
 })
 

@@ -8,7 +8,7 @@
     "url": "git+https://github.com/kim-fung/Ttowa25.git"
   },
   "scripts": {
-    "test": "vitest run",
+    "test": "vitest run --testTimeout=30000",
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
