@@ -1234,11 +1234,11 @@ export class Shift {
     this.say(c, c.pay === 'card' ? tx('Card, please.', '카드로 할게요.') : c.tender === total ? tx(`Here's ${WON(total)} exactly.`, `여기 ${WON(total)} 딱 맞게 드릴게요.`) : tx(`Here's ${WON(c.tender)}.`, `여기 ${WON(c.tender)}이요.`))
   }
 
-  /** Most people have the exact money. The rest hand over something that takes no more than four notes and coins to change. */
+  /** Some people have the exact money. The rest hand over something that takes no more than four notes and coins to change. */
   private tenderFor(c: Customer, total: number): number {
     // Exact money finishes the sale, so it waits while there is still a free item to mention
     const deal = !c.reminded && this.missedDeal(c)
-    if (!(deal && this.stock[deal] > 0) && this.rng() < 0.6) return total
+    if (!(deal && this.stock[deal] > 0) && this.rng() < 0.2) return total
     const coins = total % 1000
     const easy = [Math.ceil(total / 1000) * 1000, Math.ceil(total / 5000) * 5000, Math.ceil(total / 10000) * 10000, (Math.floor((total - coins) / 5000) + 1) * 5000 + coins]
     return this.pick(easy.filter((t) => t > total && pieces(t - total) <= 4))
