@@ -1,11 +1,12 @@
 import {
-  AREAS, BANTER, BOOK_REWARDS, BORN_BY, CHILD, CUSTOMERS, FLAVOURS, FRESH, GRANNY, LOCKED, PRODUCTS, RULES, WISHES, WON, flavour, isNoodle, product, tx,
+  AREAS, BANTER, BOOK_REWARDS, BORN_BY, CHILD, CUSTOMERS, FLAVOURS, FRESH, GRANNY, LOCKED, PRODUCTS, RULES, TASTES, WISHES, WON, flavour, isNoodle, product, tx,
   type CustomerType, type Fixture, type Model, type Noodle, type ProductId, type Text, type UpgradeId, type Wish,
 } from './data'
 import {
   ASK_SPOT, BASE_SEATS, BURNERS, COOK_WAIT, CRATES, PUDDLES, QUEUE, SEATS, SEAT_PAIRS, SEAT_WAIT, SHELVES, STREET, beside, findPath, type Point, type Spot,
 } from './layout'
 import { LOST, REGULARS, REGULAR_BANTER, SEASONS, TUTORIAL, nightPlan, perRegular, type EventId, type Night, type RegularId, type Scene, type StepId } from './story'
+import { TIPS, pickTip, type Shown, type TipId } from './tips'
 
 export type Phase =
   | 'shop' | 'pick' | 'queue' | 'till' | 'fetch' | 'return'
@@ -107,6 +108,8 @@ export interface ShiftOptions {
   night?: number
   plan?: Night
   tutorial?: boolean
+  /** Tips already used. Without it, the player knows everything. */
+  learned?: Iterable<TipId>
   upgrades?: Iterable<UpgradeId>
   scenes?: Partial<Record<RegularId, number>>
   cat?: boolean
@@ -154,6 +157,12 @@ export class Shift {
   scenes: Record<RegularId, number>
   warmth = perRegular(() => 0)
   step: number
+  learned: Set<TipId>
+  tip: Shown | null = null
+  /** Whether the player is at the till, so tips about other jobs can wait. */
+  atCounter = false
+  /** Regulars who left before telling their story. */
+  missed: RegularId[] = []
   stats = {
     revenue: 0, costs: 0, bonus: 0, fines: 0, served: 0, lost: 0, deals: 0, chats: 0, cleaned: 0, bowls: 0,
     parcels: 0, refused: 0, underage: 0, expiredSold: 0, helped: 0, ratings: [] as number[],
@@ -164,6 +173,9 @@ export class Shift {
   private pending: { at: number; run: () => void }[] = []
   private nextId = 1
   private spawnIn = 3
+  private tipRest = 0
+  /** Seconds each tip has been up tonight. */
+  private tipShown = new Map<TipId, number>()
   private petted = false
   private duets: Duet[] = []
   private heard = new Set<string>()
@@ -187,11 +199,10 @@ export class Shift {
     const pool = [...PROMO_POOL]
     this.promos = [0, 1].map(() => pool.splice(Math.floor(rng() * pool.length), 1)[0])
     this.step = options.tutorial ? 0 : TUTORIAL.length
+    this.learned = new Set(options.learned ?? TIPS.map((t) => t.id))
     if (options.tutorial) {
       this.promos = ['coffee', 'corn']
       this.stock.choco = 2
-      this.water = 1
-      this.seats[0].dirty = true
       this.spawn({ type: CUSTOMERS[1], plan: ['milk', 'bread'], pay: 'card' })
     }
     const at = (fraction: number) => fraction * RULES.shiftSeconds
@@ -251,6 +262,23 @@ export class Shift {
   get season() { return this.plan.season ? SEASONS[this.plan.season] : null }
   onSale(pid: ProductId) { return this.products.some((p) => p.id === pid) }
 
+  get serving() { return this.atCounter && !!this.atTill }
+  /** The player is reading something, so nobody runs out of patience meanwhile. */
+  get reading() { return !!(this.talk || this.choice || this.idCheck) }
+  hasStory(c: Customer) { return !!c.regular && c.phase === 'eating' && !c.moving && !c.chatted && !!REGULARS[c.regular].scenes[this.scenes[c.regular]] }
+  /** People worth walking over to. They get a sign above their head. */
+  wants(c: Customer) { return !c.moving && !this.reading && (['ask', 'where', 'asleep'].includes(c.phase) || (c.phase === 'lost' && c.care === 0) || this.hasStory(c)) }
+
+  /** What the lesson or tip on show points at. */
+  get target(): Action | null {
+    const c = this.atTill
+    if (this.reading) return null
+    if (!this.tutorial) return this.tip && this.tip.target !== true ? this.tip.target : null
+    if (!c) return null
+    const i = c.basket.findIndex((x) => !x.scanned)
+    return i < 0 ? { t: 'card' } : { t: 'item', i }
+  }
+
   get awaitingChange() { return this.power && this.allScanned && this.atTill!.pay === 'cash' && !this.idCheck }
 
   addChange(n: number) {
@@ -267,7 +295,7 @@ export class Shift {
     if (!c || !this.awaitingChange) return
     if (this.change === this.changeDue) return this.completeSale(c)
     this.say(c, this.change > this.changeDue ? tx("That's too much. Count again?", '거스름돈이 더 많은데요? 다시 세어 보세요.') : tx("I think I'm short some change.", '거스름돈이 모자란 것 같아요.'))
-    c.mood -= 8
+    if (this.learned.has('cash')) c.mood -= 8
     this.clearChange()
     this.sound('error')
   }
@@ -279,6 +307,7 @@ export class Shift {
     if (!area || !c) return
     const { pid } = this.choice!
     this.choice = null
+    this.learn('where')
     c.where = null
     if (area === product(pid).fixture) {
       c.mood = Math.min(100, c.mood + 12)
@@ -341,6 +370,7 @@ export class Shift {
     } else if (t.stage === 'replies') {
       if (choice === undefined) return
       const r = t.scene.replies[choice]
+      this.learn('talk')
       this.warmth[t.who] += r.warmth
       t.answer = r.answer
       t.stage = 'answer'
@@ -358,6 +388,20 @@ export class Shift {
   endTalk() { this.talk = null }
 
   skipTutorial() { this.step = TUTORIAL.length }
+
+  learn(id: TipId) {
+    this.learned.add(id)
+    if (this.tip?.tip.id === id) { this.tip = null; this.tipRest = RULES.tipRest }
+  }
+
+  private updateTip(dt: number) {
+    this.tipRest -= dt
+    if (this.tip) this.tipShown.set(this.tip.tip.id, (this.tipShown.get(this.tip.tip.id) ?? 0) + dt)
+    // Anyone who ignores a tip has read it by now, so it leaves them alone until tomorrow
+    const next = pickTip(this, this.tip, (id) => (this.tipShown.get(id) ?? 0) > RULES.tipSeconds)
+    if (this.tip && !next) this.tipRest = RULES.tipRest
+    if (this.tip || this.tipRest <= 0 || next?.tip.till || next?.tip.id === 'power') this.tip = next
+  }
 
   describe(a: Action): Prompt | null {
     const dark: Prompt = { text: tx('No power. The breaker is in the storeroom', '정전이에요. 차단기는 창고에 있어요'), disabled: true }
@@ -396,7 +440,7 @@ export class Shift {
         if (!this.atTill) return null
         if (!this.power) return dark
         if (!this.allScanned) return { text: tx('Scan everything first', '먼저 모두 스캔하세요'), disabled: true }
-        return this.atTill.pay === 'card' ? { text: tx('Take card payment', '카드 결제하기') } : { text: tx('Paying cash: count change with 1–4', '현금 결제: 1–4 키로 거스름돈 세기'), disabled: true }
+        return this.atTill.pay === 'card' ? { text: tx('Take card payment', '카드 결제하기') } : { text: tx('Paying cash: count out the change', '현금 결제: 거스름돈을 세어 주세요'), disabled: true }
       case 'shelf': {
         if (!this.onSale(a.pid)) return null
         const p = product(a.pid)
@@ -412,8 +456,9 @@ export class Shift {
         // With a box in hand, the shelf behind this answers instead
         if (this.held?.kind === 'box' && this.held.pid === a.pid) return null
         const f = flavour(a.pid, a.v)
-        const heat = tx(f.spice ? `spice ${f.spice} of 4` : 'not spicy', f.spice ? `맵기 ${f.spice}/4` : '안 매움')
-        if (this.asker && this.stock[a.pid] > 0) return { text: tx(`Suggest ${f.name.en} (${heat.en})`, `${f.name.ko} 추천하기 (${heat.ko})`) }
+        const heat = tx(f.spice ? `spice ${f.spice}/4` : 'not spicy', f.spice ? `맵기 ${f.spice}/4` : '안 매움')
+        const taste = (l: 'en' | 'ko') => [heat[l], ...f.tastes.map((t) => TASTES[t][l])].join(', ')
+        if (this.asker && this.stock[a.pid] > 0) return { text: tx(`Suggest ${f.name.en} (${taste('en')})`, `${f.name.ko} 추천하기 (${taste('ko')})`) }
         return { text: tx(`${f.name.en}, ${heat.en}. ${this.stock[a.pid]} ${product(a.pid).name.toLowerCase()} left`, `${f.name.ko}, ${heat.ko}. ${product(a.pid).ko} ${this.stock[a.pid]}개 남음`), disabled: true }
       }
       case 'crate': {
@@ -468,6 +513,7 @@ export class Shift {
       case 'parcel':
         this.atTill!.parcel = 'done'
         this.stats.parcels++
+        this.learn('parcel')
         this.sound('scan')
         if (this.allScanned) this.beginPayment(this.atTill!)
         break
@@ -479,6 +525,7 @@ export class Shift {
           c.phase = 'fetch'
           this.change = 0
           this.stats.deals++
+          this.learn('deal')
           this.say(c, tx('Oh, one is free? Be right back!', '아, 하나 더 주는 거예요? 금방 가져올게요!'))
           this.go(c, SHELVES[this.missedDeal(c)!].stand)
           break
@@ -494,12 +541,14 @@ export class Shift {
         if (c.phase === 'asleep') {
           c.mood = Math.min(100, c.mood + 12)
           this.stats.helped++
+          this.learn('wake')
           this.wake(c, tx('What time is it? …Thank you. Really.', '지금 몇 시예요? …고마워요. 정말로요.'))
           break
         }
         if (c.phase === 'lost') {
           c.care++
           c.timer = 7
+          this.learn('lost')
           if (c.care === 1) {
             this.say(c, LOST.kneel, 5)
             this.pending.push({ at: this.time + 16, run: () => this.fetchGranny(c) })
@@ -518,6 +567,7 @@ export class Shift {
           c.mood = Math.min(100, c.mood + 15)
           c.timer += 3
           this.stats.chats++
+          this.learn('chat')
           this.say(c, this.pick(c.type.chat.length ? c.type.chat : c.type.hello), 6)
         }
         c.speech = scene ? null : c.speech
@@ -535,11 +585,12 @@ export class Shift {
         if (this.held?.kind === 'box' && this.held.pid === a.pid) {
           this.stock[a.pid]++
           if (--this.held.count === 0) this.held = null
+          if (!this.held || this.stock[a.pid] >= RULES.shelfCapacity) this.learn('stock')
           this.sound('stock')
-          if (a.pid === 'choco') this.did('stock')
         } else {
           this.stock[a.pid] -= this.expired[a.pid]
           this.expired[a.pid] = 0
+          this.learn('expired')
           this.stats.cleaned++
           this.sound('lift')
         }
@@ -547,11 +598,14 @@ export class Shift {
       case 'crate': {
         const held = this.held as Extract<Held, { kind: 'box' }> | null
         const same = held?.pid === a.pid
-        if (held) this.stats.costs -= this.boxCost(held.pid, held.count)
+        if (held) {
+          this.stats.costs -= this.boxCost(held.pid, held.count)
+          this.learn('return')
+        }
         this.held = same ? null : { kind: 'box', pid: a.pid, count: this.boxSize }
         if (!same) {
           this.stats.costs += this.boxCost(a.pid, this.boxSize)
-          if (a.pid === 'choco') this.did('box')
+          this.learn('box')
         }
         this.sound('lift')
         break
@@ -559,7 +613,7 @@ export class Shift {
       case 'water':
         this.water = this.waterMax
         this.sound('water')
-        this.did('water')
+        this.learn('water')
         break
       case 'burner':
         this.burners[a.i].dirty = false
@@ -568,7 +622,6 @@ export class Shift {
       case 'seat':
         this.seats[a.i].dirty = false
         this.clean()
-        this.did('wipe')
         break
       case 'puddle':
         this.puddles[a.i] = false
@@ -581,6 +634,7 @@ export class Shift {
         break
       case 'dropoff':
         this.held = null
+        this.learn('delivery')
         this.sound('lift')
         if (++this.delivered === CRATES.length) {
           this.stats.bonus += RULES.deliveryBonus
@@ -590,6 +644,7 @@ export class Shift {
         break
       case 'breaker':
         this.power = true
+        this.learn('power')
         this.sound('powerup')
         this.toast(tx('Power is back', '전기가 들어왔어요'), 'good')
         break
@@ -599,6 +654,7 @@ export class Shift {
           this.toast(tx('The cat has decided this is its store', '고양이가 이 가게를 제집으로 정했어요'), 'good')
         }
         this.petted = true
+        this.learn('cat')
         for (const c of this.customers) c.mood = Math.min(100, c.mood + 6)
         this.sound('meow')
         break
@@ -615,7 +671,8 @@ export class Shift {
     for (const c of this.customers) {
       if (c.moving) continue
       if (c.phase === 'lost' && c.care === 0) add(true, 'A child is crying by the jelly', '젤리 앞에서 아이가 울고 있어요')
-      if (c.phase === 'ask') add(true, 'Someone wants a ramyeon suggestion', '라면을 추천받고 싶은 손님이 있어요')
+      if (c.phase === 'ask') add(true, `Wants a ramyeon: "${c.wish!.line.en}"`, `라면 추천: "${c.wish!.line.ko}"`)
+      if (this.hasStory(c) && !this.reading && this.tip?.tip.id !== 'talk') add(false, `${REGULARS[c.regular!].name.en} has something to tell you`, `${REGULARS[c.regular!].name.ko}: 하고 싶은 이야기가 있대요`)
       if (c.phase === 'where') add(true, 'Someone by the door needs directions', '문 앞에 길을 묻는 손님이 있어요')
       if (c.phase === 'asleep') add(false, 'Someone fell asleep at the window', '창가에서 잠든 손님이 있어요')
     }
@@ -637,7 +694,13 @@ export class Shift {
 
   update(dt: number) {
     if (this.over) return
+    if (this.reading) {
+      // People finish the step they are on, then everything waits
+      for (const c of this.customers) this.walk(c, dt)
+      return
+    }
     if (this.tutorial) return this.updateTutorial(dt)
+    this.updateTip(dt)
     this.time += dt
     for (const p of this.pending.filter((p) => p.at <= this.time)) p.run()
     this.pending = this.pending.filter((p) => p.at > this.time)
@@ -654,7 +717,7 @@ export class Shift {
     if (past >= 0 && (this.customers.length === 0 || past > RULES.overtimeSeconds)) this.over = true
   }
 
-  /** The clock and new arrivals wait until the player has tried each job once. */
+  /** The clock and new arrivals wait until the first sale is done. */
   private updateTutorial(dt: number) {
     if (!this.customers.length && !this.done.has('pay')) this.spawn({ type: CUSTOMERS[1], plan: ['milk'], pay: 'card' })
     this.stepAll(dt)
@@ -683,6 +746,9 @@ export class Shift {
       case 'blackout':
         this.power = false
         this.sound('powerdown')
+        break
+      case 'craving':
+        if (!this.learned.has('suggest')) this.spawn({ type: CUSTOMERS[1], plan: ['cup'], pay: 'card' }).wish = WISHES[0]
         break
       case 'cat':
         if (this.cat === 'none') { this.cat = 'waiting'; this.sound('meow') }
@@ -750,6 +816,8 @@ export class Shift {
 
   /** Leans towards flavours that are not in the book yet, so it can always be finished. */
   private makeWish(): Wish {
+    // The first one is easy, because the tip explains it
+    if (!this.learned.has('suggest')) return WISHES[0]
     const fresh = FLAVOURS.filter((f) => !this.tasted.has(f.id))
     const target = this.pick(fresh.length && this.rng() < 0.75 ? fresh : FLAVOURS)
     if (this.rng() < 0.35) return { line: tx(`Do you have ${target.name.en}?`, `혹시 ${target.name.ko} 있어요?`), test: (f) => f.id === target.id }
@@ -759,9 +827,10 @@ export class Shift {
   private suggest(c: Customer, pid: Noodle, v: number) {
     const f = flavour(pid, v)
     if (!c.wish!.test(f)) {
-      c.mood -= 6
+      const practice = !this.learned.has('suggest')
+      if (!practice) c.mood -= 6
       this.sound('error')
-      if (++c.tries > 1) return this.settle(c, tx("I'll just take this one.", '그냥 이걸로 할게요.'))
+      if (!practice && ++c.tries > 1) return this.settle(c, tx("I'll just take this one.", '그냥 이걸로 할게요.'))
       this.say(c, f.spice > 2 ? tx('That one would finish me.', '그거 먹으면 저 쓰러져요.') : tx('Hmm. Not quite that.', '음, 그건 좀 아닌 것 같아요.'))
       return
     }
@@ -772,6 +841,7 @@ export class Shift {
     c.phase = 'shop'
     this.stats.helped++
     this.stats.bonus += RULES.tip
+    this.learn('suggest')
     this.say(c, tx('That is exactly it. How did you know?', '바로 그거예요. 어떻게 아셨어요?'))
     if (this.tasted.has(f.id)) { this.sound('chat'); return }
     this.tasted.add(f.id)
@@ -901,7 +971,7 @@ export class Shift {
       case 'pick':
         if (c.wish && isNoodle(c.plan[0]) && this.stock[c.plan[0]] > 0) {
           c.phase = 'ask'
-          c.timer = RULES.askSeconds
+          c.timer = RULES.askSeconds * (this.learned.has('suggest') ? 1 : 3)
           this.say(c, c.wish.line, 9)
           this.sound('chat')
           break
@@ -1007,6 +1077,8 @@ export class Shift {
         break
       }
       case 'eating':
+        // Regulars wait to tell their story, so a busy till never costs the player an ending
+        if (c.timer < 8 && this.hasStory(c) && this.time < RULES.shiftSeconds * 0.9) break
         if (this.talk?.id === c.id || (c.regular && this.duets.some((d) => d.a === c.id || d.b === c.id)) || (c.timer -= dt) > 0) break
         if (this.night > 1 && !c.regular && !c.friend && !SEATS[c.seat].outside && this.time < RULES.shiftSeconds * 0.8 && this.rng() < 0.2 && !this.customers.some((x) => x.phase === 'asleep')) {
           c.phase = 'asleep'
@@ -1096,6 +1168,8 @@ export class Shift {
     this.sound('pay')
     this.sound('receipt')
     this.did('pay')
+    if (c.pay === 'cash') this.learn('cash')
+    if (this.tip?.tip.id === 'queue') this.learn('queue')
     this.toast(tx(`+${WON(total)}`, `+${WON(total)}`), 'good')
     if (c.basket.some((i) => i.expired)) {
       c.mood -= 22
@@ -1104,7 +1178,8 @@ export class Shift {
     } else if (missed && !c.reminded && this.stock[missed] > 0 && this.rng() < 0.5) {
       c.mood -= 12
       this.say(c, tx(`Wait, wasn't the ${product(missed).name.toLowerCase()} 1+1?`, `잠깐, ${product(missed).ko} 1+1 아니었어요?`))
-    } else this.say(c, tx('Thanks. See you again!', '감사합니다. 또 올게요!'))
+    } else if (c.regular && !this.learned.has('talk')) this.say(c, tx("I'll be sitting down. Come and talk when you're free.", '저기 앉아 있을게요. 한가하면 얘기해요.'), 6)
+    else this.say(c, tx('Thanks. See you again!', '감사합니다. 또 올게요!'))
     const has = (list: ProductId[]) => c.basket.some((i) => list.includes(i.pid))
     if (has(COOKED)) c.phase = 'cook'
     else if (c.regular || (c.stays && has(EAT_IN))) c.phase = 'seat'
@@ -1131,6 +1206,7 @@ export class Shift {
   }
 
   private leave(c: Customer, to = this.pick(STREET)) {
+    if (c.regular && !c.chatted && REGULARS[c.regular].scenes[this.scenes[c.regular]]) this.missed.push(c.regular)
     if (!c.leader && c.type !== CHILD) this.stats.ratings.push(Math.max(1, Math.min(5, Math.round(c.mood / 20))))
     c.phase = 'leave'
     this.go(c, to)
@@ -1162,7 +1238,7 @@ export class Shift {
     return true
   }
 
-  private clean() { this.stats.cleaned++; this.sound('wipe') }
+  private clean() { this.stats.cleaned++; this.learn('clean'); this.sound('wipe') }
   private boxCost(pid: ProductId, count: number) { return Math.round((product(pid).price * RULES.wholesale * count) / 10) * 10 }
   private say(c: Customer, text: Text, seconds = 3.5) {
     c.speech = text

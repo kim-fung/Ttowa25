@@ -108,6 +108,7 @@ const NOODLES: Record<Noodle, [spice: number, tastes: Taste[], en: string, ko: s
     [0, ['creamy'], 'A white soup with no secrets.', '숨기는 것 없는 하얀 국물.'],
   ],
 }
+export const TASTES: Record<Taste, Text> = { creamy: tx('creamy', '크림'), sea: tx('from the sea', '해물'), rich: tx('rich', '진한 맛'), saucy: tx('saucy', '비빔') }
 export const FLAVOURS: Flavour[] = (['ramyeon', 'cup'] as const).flatMap((pid) => NOODLES[pid].map(([spice, tastes, en, ko], i) => {
   const variant = PRODUCTS.find((p) => p.id === pid)!.variants[i]
   return { id: `${pid}${i}`, pid, v: i, name: tx(pid === 'ramyeon' ? `${variant.en} ramyeon` : variant.en, variant.ko), spice, tastes, note: tx(en, ko) }
@@ -259,6 +260,10 @@ export const RULES = {
   /** Extra starting mood for each decoration on show. */
   decorMood: 1.5,
   askSeconds: 32,
+  /** A breather between one tip and the next. */
+  tipRest: 3,
+  /** How long a tip can be ignored in one night. */
+  tipSeconds: 40,
   napSeconds: 80,
   tip: 500,
   parcelFee: 3500,

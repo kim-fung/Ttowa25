@@ -301,7 +301,7 @@ export const SEASONS: Record<SeasonId, Season> = {
   },
 }
 
-export type EventId = 'rush' | 'blackout' | 'cat' | 'expiry' | 'delivery' | 'child'
+export type EventId = 'rush' | 'blackout' | 'cat' | 'expiry' | 'delivery' | 'child' | 'craving'
 
 export interface Night {
   title: Text
@@ -327,7 +327,7 @@ export const NIGHTS: Night[] = [
   },
   {
     title: tx('Rain', '비 오는 밤'), intro: tx('It will rain until morning. Watch the floor by the door, and take parcels at the till.', '아침까지 비가 온다. 문 앞 바닥을 조심하고, 계산대에서 택배도 받아 주세요.'),
-    rain: true, parcels: true, alcohol: false, events: [{ at: 0.32, id: 'cat' }, { at: 0.5, id: 'expiry' }], visits: [{ at: 0.18, who: 'park' }, { at: 0.58, who: 'minjae' }],
+    rain: true, parcels: true, alcohol: false, events: [{ at: 0.05, id: 'craving' }, { at: 0.32, id: 'cat' }, { at: 0.5, id: 'expiry' }], visits: [{ at: 0.18, who: 'park' }, { at: 0.58, who: 'minjae' }],
   },
   {
     title: tx('Payday', '월급날'), intro: tx('Payday means dinners, and dinners end here. Check ID for soju and beer.', '월급날엔 회식이 많고, 회식은 여기서 끝난다. 소주와 맥주는 신분증을 확인하세요.'),
@@ -370,18 +370,12 @@ export function freeNight(n: number, rng: () => number): Night {
 
 export const nightPlan = (n: number, rng: () => number) => NIGHTS[n - 1] ?? freeNight(n, rng)
 
-export type StepId = 'scan' | 'pay' | 'box' | 'stock' | 'water' | 'wipe'
+/** Only the till is taught up front. Everything else is in tips.ts, for when it first matters. */
+export type StepId = 'scan' | 'pay'
 /** `touch` replaces the text on phones, where there are no keys to press. */
 export const TUTORIAL: { id: StepId; text: Text; touch?: Text }[] = [
   { id: 'scan', text: tx('Someone is coming to the till. Look at each item on the counter and press E to scan it.', '손님이 계산대로 와요. 계산대 위 상품을 하나씩 보고 E를 눌러 스캔하세요.'),
     touch: tx('Someone is coming to the till. Tap each item on the counter to scan it.', '손님이 계산대로 와요. 계산대 위 상품을 하나씩 눌러 스캔하세요.') },
-  { id: 'pay', text: tx('Take the payment. For cards, look at the card reader and press E. For cash, count the change with keys 1–4, then Enter.', '결제를 받으세요. 카드는 단말기를 보고 E, 현금은 1–4로 거스름돈을 세고 Enter를 누르세요.'),
-    touch: tx('Take the payment. For cards, tap the card reader on the left. For cash, tap the notes and coins on the receipt, then hand them over.', '결제를 받으세요. 카드는 왼쪽 단말기를 누르고, 현금은 영수증의 지폐와 동전을 눌러 세어 건네주세요.') },
-  { id: 'box', text: tx('Choco cake is almost gone. The storeroom is through the back-left doorway. Take a box of it.', '초코케이크가 거의 다 떨어졌어요. 왼쪽 뒤 창고에서 초코케이크 상자를 가져오세요.') },
-  { id: 'stock', text: tx('Carry it to the choco cake shelf and hold E to fill it.', '초코케이크 진열대로 가서 E를 길게 눌러 채우세요.'),
-    touch: tx('Carry it to the choco cake shelf, then press and hold the shelf to fill it.', '초코케이크 진열대로 가서 진열대를 길게 눌러 채우세요.') },
-  { id: 'water', text: tx('The ramyeon cooker is low on water. Hold E on the white tank to refill it.', '라면 조리기 물이 부족해요. 하얀 물통을 보고 E를 길게 눌러 채우세요.'),
-    touch: tx('The ramyeon cooker is low on water. Press and hold the white tank to refill it.', '라면 조리기 물이 부족해요. 하얀 물통을 길게 눌러 채우세요.') },
-  { id: 'wipe', text: tx('Someone left a mess at the window seats. Hold E to clear it.', '창가 자리에 치울 것이 있어요. E를 길게 눌러 치우세요.'),
-    touch: tx('Someone left a mess at the window seats. Press and hold it to clear it.', '창가 자리에 치울 것이 있어요. 길게 눌러 치우세요.') },
+  { id: 'pay', text: tx('They want to pay by card. Look at the card reader on the right and press E.', '카드로 결제한대요. 오른쪽 카드 단말기를 보고 E를 누르세요.'),
+    touch: tx('They want to pay by card. Tap the card reader on the right.', '카드로 결제한대요. 오른쪽 카드 단말기를 눌러 주세요.') },
 ]

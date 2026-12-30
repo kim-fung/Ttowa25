@@ -533,6 +533,15 @@ export class World {
   }
 
   /** Everything under the crosshair can change each frame, so targets are gathered on demand. */
+  /** Where something the player can use is. From the shop floor, the storeroom is found through its doorway. */
+  spotOf(a: Action, from: { z: number }): THREE.Vector3 | null {
+    const key = JSON.stringify(a)
+    const mesh = [...this.targets, ...this.counter.targets].find((m) => JSON.stringify(m.userData.action) === key)
+    if (!mesh) return null
+    const at = new THREE.Vector3().setFromMatrixPosition(mesh.matrixWorld)
+    return at.z < -4.7 && from.z > -4.5 ? at.set(-4.8, 1.5, -4.6) : at
+  }
+
   activeTargets(): THREE.Object3D[] {
     return [...this.targets, ...this.counter.targets, ...[...this.guests.values()].filter((g) => g.person.group.visible).map((g) => g.person.hit)]
   }

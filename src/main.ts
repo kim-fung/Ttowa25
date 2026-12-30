@@ -163,6 +163,7 @@ async function boot() {
     if (screen === 'book') return
     from = screen
     if (screen === 'playing') { sound.play('page'); letGo() }
+    if (from !== 'title') shift.learn('book')
     ui.book(screen === 'playing' || screen === 'pause' ? shift.tasted : new Set(save.tasted))
     go('book')
   }
@@ -233,7 +234,7 @@ async function boot() {
     if (screen !== 'playing') return
     if (name === 'pause') pause()
     else if (name === 'book') openBook()
-    else if (name === 'skip') shift.skipTutorial()
+    else if (name === 'skip') { if (shift.tutorial) shift.skipTutorial(); else if (shift.tip) shift.learn(shift.tip.tip.id) }
     else if (name === 'next') { if (shift.talk?.stage !== 'replies') shift.advanceTalk() }
     else if (name === 'clear') shift.clearChange()
     else if (name === 'give') shift.giveChange()
@@ -365,7 +366,12 @@ async function boot() {
       camera.updateMatrixWorld()
       if (Math.floor(player.walked / 0.72) !== stride) { stride = Math.floor(player.walked / 0.72); sound.play('step') }
       doing = interact(dt)
+      const nearTill = camera.position.distanceTo(TILL) < 2.6
+      shift.atCounter = nearTill
+      if (player.walked > 2.5) shift.learn('walk')
       shift.update(dt)
+      // Kept straight away, so leaving early never brings back a tip that has done its job
+      if (shift.learned.size > save.learned.length) { save = { ...save, learned: [...shift.learned] }; storeSave(save) }
       for (const e of shift.events.splice(0)) {
         if (e.t === 'sound') sound.play(e.name)
         else if (e.t === 'toast') ui.toast(e.text, e.tone)
@@ -381,8 +387,11 @@ async function boot() {
         x: camera.position.x, z: camera.position.z, power: shift.power, rain: shift.plan.rain, insects: season === 'heat', speakers: shift.upgrades.has('speaker'),
         song: season === 'snow' || season === 'christmas' ? SNOW_SONG : shift.night % SNOW_SONG, sleeper: sleeper ? hear(sleeper.x, sleeper.z).distance : null,
       })
-      ui.hud(shift, camera.position.distanceTo(TILL) < 2.6)
-      ui.speech(shift.customers, shift.talk?.id ?? null, camera, (c) => world.headOf(c))
+      ui.hud(shift, nearTill)
+      const { target } = shift
+      const person = target?.t === 'cust' ? shift.find(target.id) : null
+      ui.point(person ? world.headOf(person) : target && world.spotOf(target, camera.position), camera, !!person)
+      ui.speech(shift.customers, shift.talk?.id ?? null, camera, (c) => world.headOf(c), (c) => shift.wants(c) || (c === person && ui.settings.tips === 'on'))
       if (shift.over) finish(false)
     } else if (screen === 'title') outFront(t)
     const still = ['pause', 'summary', 'book'].includes(screen)

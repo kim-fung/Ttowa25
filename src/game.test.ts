@@ -4,6 +4,7 @@ import { Shift, type Customer, type ShiftOptions } from './game'
 import { ASK_SPOT, BREAKER, BURNERS, CAT, COOK_WAIT, CRATES, CUBBIES, CUBBY, DROPOFF, PLAYER_START, PUDDLES, QUEUE, SEATS, SEAT_WAIT, SHELVES, STATION, STREET, blocked, findPath } from './layout'
 import { afterShift, arrange, buy, ending, newSave, parseSave, perks } from './save'
 import { CHAPTER_ONE, NIGHTS, REGULARS, SEASONS, TUTORIAL, type Night, type RegularId } from './story'
+import { TIPS, type TipId } from './tips'
 
 const seeded = (seed: number) => () => {
   seed = (seed + 0x6d2b79f5) | 0
@@ -285,37 +286,187 @@ describe('regulars', () => {
 })
 
 describe('tutorial', () => {
-  it('holds the clock until each job has been tried', () => {
-    const s = make(19, { tutorial: true })
+  it('holds the clock until the first sale, then opens the store', () => {
+    const s = make(19, { tutorial: true, learned: [] })
     run(s, 30, () => !!s.atTill)
     expect(s.time).toBe(0)
     expect(s.tutorial?.id).toBe('scan')
+    expect(s.target).toEqual({ t: 'item', i: 0 })
     scanAll(s)
     expect(s.tutorial?.id).toBe('pay')
+    expect(s.target).toEqual({ t: 'card' })
     s.perform({ t: 'card' })
-    s.perform({ t: 'crate', pid: 'choco' })
-    s.perform({ t: 'shelf', pid: 'choco' })
-    s.perform({ t: 'water' })
-    expect(s.tutorial?.id).toBe('wipe')
-    s.perform({ t: 'seat', i: 0 })
     expect(s.tutorial).toBeNull()
-    run(s, 1)
+    run(s, 5)
     expect(s.time).toBeGreaterThan(0)
+    expect(s.tip?.tip.id).toBe('walk')
   })
 
-  it('copes with jobs done early, and can be skipped', () => {
-    const s = make(20, { tutorial: true })
-    s.perform({ t: 'water' })
-    s.perform({ t: 'seat', i: 0 })
+  it('can be skipped', () => {
+    const s = make(21, { tutorial: true })
+    s.skipTutorial()
+    expect(s.step).toBe(TUTORIAL.length)
+  })
+})
+
+describe('tips', () => {
+  const fresh = (seed: number, o: ShiftOptions = {}) => {
+    const s = make(seed, { learned: ['walk'], ...o })
+    s['spawnIn'] = Infinity
+    s.promos = []
+    return s
+  }
+  const seat = (s: Shift, seconds = 30) => {
+    const c = s.spawn({ type: REGULARS.minjae.type, regular: 'minjae', model: 'minjae', plan: [] })
+    Object.assign(c, { phase: 'eating', timer: seconds, seat: 0, x: -4.6, z: 3.65, entered: true })
+    s.seats[0].user = c.id
+    return c
+  }
+
+  it('say nothing to someone who knows it all, and nothing on a quiet night', () => {
+    const old = make(60)
+    old.power = false
+    run(old, 1)
+    expect(old.tip).toBeNull()
+    const s = fresh(61)
+    run(s, 5)
+    expect(s.tip).toBeNull()
+  })
+
+  it('lead from an empty shelf to a full one', () => {
+    const s = fresh(62)
+    s.stock.choco = 2
+    run(s, 1)
+    expect(s.target).toEqual({ t: 'crate', pid: 'choco' })
     s.perform({ t: 'crate', pid: 'choco' })
-    s.perform({ t: 'shelf', pid: 'choco' })
-    run(s, 30, () => !!s.atTill)
+    run(s, 4)
+    expect(s.target).toEqual({ t: 'shelf', pid: 'choco' })
+    while (s.held) s.perform({ t: 'shelf', pid: 'choco' })
+    run(s, 4)
+    expect(s.tip).toBeNull()
+    expect([...s.learned]).toEqual(expect.arrayContaining(['box', 'stock']))
+  })
+
+  it('wait while someone is being served, except for a power cut', () => {
+    const s = fresh(63)
+    s.water = 1
+    s.atCounter = true
+    customerAtTill(s, ['milk'])
+    run(s, 0.1)
+    expect(s.tip).toBeNull()
+    s.power = false
+    run(s, 0.1)
+    expect(s.tip?.tip.id).toBe('power')
+    s.perform({ t: 'breaker' })
+    s.atCounter = false
+    run(s, 4)
+    expect(s.tip?.tip.id).toBe('water')
+  })
+
+  it('put a person who will leave ahead of a chore, and rest between tips', () => {
+    const s = fresh(64)
+    s.water = 1
+    run(s, 1)
+    expect(s.tip?.tip.id).toBe('water')
+    const c = seat(s)
+    run(s, 0.1)
+    expect(s.target).toEqual({ t: 'cust', id: c.id })
+    s.learn('talk')
+    run(s, 1)
+    expect(s.tip).toBeNull()
+    run(s, 3)
+    expect(s.tip?.tip.id).toBe('water')
+  })
+
+  it('give a gentle first go at cash', () => {
+    const s = fresh(65)
+    s.atCounter = true
+    const c = customerAtTill(s, ['dosirak'], { pay: 'cash' })
     scanAll(s)
-    s.perform({ t: 'card' })
-    expect(s.tutorial).toBeNull()
-    const t = make(21, { tutorial: true })
-    t.skipTutorial()
-    expect(t.step).toBe(TUTORIAL.length)
+    run(s, 0.1)
+    expect(s.tip?.tip.id).toBe('cash')
+    const { mood } = c
+    s.addChange(100000)
+    s.giveChange()
+    expect(c.mood).toBe(mood)
+    s.addChange(s.changeDue)
+    s.giveChange()
+    expect(s.learned.has('cash')).toBe(true)
+  })
+
+  it('never hurry a regular who still has a story, but close up on time', () => {
+    const s = fresh(66, { learned: ['walk', 'talk'] })
+    const c = seat(s)
+    expect(s.hasStory(c)).toBe(true)
+    run(s, 200)
+    expect(c.phase).toBe('eating')
+    run(s, 200, () => c.phase === 'leave')
+    expect(s.missed).toEqual(['minjae'])
+  })
+
+  it('stop the clock while there is something to read', () => {
+    const s = fresh(67)
+    const c = seat(s)
+    const waiting = s.spawn({ type: CUSTOMERS[1], plan: ['milk'], pay: 'card' })
+    run(s, 60, () => s.atTill === waiting)
+    s.perform({ t: 'cust', id: c.id })
+    expect(s.reading).toBe(true)
+    const { time } = s
+    const { mood } = waiting
+    run(s, 60)
+    expect([s.time, waiting.mood]).toEqual([time, mood])
+    while (s.talk) s.advanceTalk(0)
+    run(s, 1)
+    expect(s.time).toBeGreaterThan(time)
+    expect(s.learned.has('talk')).toBe(true)
+  })
+
+  it('bring an easy first ramyeon suggestion on night two, with no harm in getting it wrong', () => {
+    const s = new Shift({ night: 2, learned: ['walk'], rng: seeded(68) })
+    s['spawnIn'] = Infinity
+    run(s, 90, () => !!s.asker)
+    const c = s.asker!
+    run(s, 4)
+    expect(s.target).toMatchObject({ t: 'flavour' })
+    const { mood } = c
+    for (let i = 0; i < 4; i++) s.perform({ t: 'flavour', pid: 'ramyeon', v: 10 })
+    expect(s.asker).toBe(c)
+    expect(c.mood).toBe(mood)
+    s.perform(s.target!)
+    expect(s.found).toHaveLength(1)
+    expect(s.learned.has('suggest')).toBe(true)
+  })
+
+  it('are remembered, and older saves are not taught the basics again', () => {
+    const s = fresh(69)
+    s.learn('water')
+    const save = afterShift(newSave(), s)
+    expect(parseSave(JSON.stringify(save)).learned).toEqual(['walk', 'water'])
+    const { learned: _, ...old } = { ...newSave(), night: 4, tasted: ['cup1'], scenes: { minjae: 1, park: 0, sora: 0, okja: 0 } }
+    expect(parseSave(JSON.stringify(old)).learned).toEqual(expect.arrayContaining(['box', 'talk', 'suggest']))
+    expect(parseSave(JSON.stringify(old)).learned).not.toContain('delivery')
+    expect(parseSave(JSON.stringify({ ...old, learned: ['water', 'nonsense', 4] })).learned).toEqual(['water'])
+  })
+
+  it('come up over the story without nagging, and do their job', () => {
+    let save = newSave()
+    let longest = 0
+    for (let night = 1; night <= NIGHTS.length; night++) {
+      const s = new Shift({ ...perks(save), rng: seeded(900 + night), tutorial: night === 1 })
+      const up = Object.fromEntries(TIPS.map((t) => [t.id, 0])) as Record<TipId, number>
+      work(s, () => {
+        // Stands wherever the next job is, and reads the book when told to
+        s.atCounter = !!s.atTill
+        const id = s.tip?.tip.id
+        if (id && !s.reading) longest = Math.max(longest, ++up[id])
+        if (id === 'walk' || id === 'book') s.learn(id)
+      })
+      expect(s.over).toBe(true)
+      save = afterShift(save, s)
+    }
+    // Nothing nags someone who ignores it
+    expect(longest * 0.05).toBeLessThan(RULES.tipSeconds + 1)
+    expect(save.learned).toEqual(expect.arrayContaining(['power', 'cash', 'talk', 'suggest', 'box', 'stock', 'water', 'clean']))
   })
 })
 
@@ -369,10 +520,12 @@ function clerk(s: Shift) {
   if (low) s.perform({ t: 'crate', pid: low.id })
 }
 
-const work = (s: Shift) => {
-  let next = 0
-  run(s, RULES.shiftSeconds + 60, () => {
-    if (s.time > next) { clerk(s); next = s.time + 1.6 }
+const work = (s: Shift, look = () => {}) => {
+  let ticks = 0
+  // Counted in real time, because the night waits while there is something to read
+  run(s, RULES.shiftSeconds * 2, () => {
+    look()
+    if (++ticks % 33 === 0) clerk(s)
     return s.over
   })
 }

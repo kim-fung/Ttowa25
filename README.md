@@ -37,7 +37,7 @@ Collect all 18 flavours in the flavour book:
 | 1 to 4, Enter, Backspace | Count change, hand it over, start again | Press and hold | Stock, clean or refill |
 | 1 to 3 | Answer, reply or give directions | On-screen buttons | Change, replies and pause |
 | B | Flavour book | | |
-| T | Skip the first-night lessons | | |
+| T | Skip the first lessons, or close a tip | | |
 | Esc | Pause and settings | | |
 
 You can play in English, Korean or both at once. If it runs slowly, set **Graphics** to **Medium** or **Low** on the title screen or in the pause menu, and check that hardware acceleration is on in your browser.

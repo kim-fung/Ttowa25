@@ -1,6 +1,7 @@
 import { DECOR, FLAVOURS, LOCKED, UPGRADES, product, type DecorId, type ProductId, type UpgradeId } from './data'
 import type { Shift } from './game'
 import { REGULARS, perRegular, type RegularId } from './story'
+import { TIPS, type TipId } from './tips'
 
 /** Progress between nights. */
 export interface Save {
@@ -17,13 +18,15 @@ export interface Save {
   decor: DecorId[]
   shown: DecorId[]
   tasted: string[]
+  /** Tips that have done their job. */
+  learned: TipId[]
 }
 
 const KEY = 'ttowa25.save'
 
 export const newSave = (): Save => ({
   version: 2, night: 1, money: 0, upgrades: [], scenes: perRegular(() => 0), warmth: perRegular(() => 0), cat: false, best: 0,
-  goods: [], decor: [], shown: [], tasted: [],
+  goods: [], decor: [], shown: [], tasted: [], learned: [],
 })
 
 const count = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0)
@@ -44,9 +47,17 @@ export function parseSave(raw: string | null): Save {
   save.decor = known(DECOR.map((d) => d.id), data.decor)
   save.shown = known(save.decor, data.shown)
   save.tasted = known(FLAVOURS.map((f) => f.id), data.tasted)
+  save.learned = known(TIPS.map((t) => t.id), data.learned)
   for (const id of Object.keys(REGULARS) as RegularId[]) {
     save.scenes[id] = Math.min(REGULARS[id].scenes.length, count(data.scenes?.[id]))
     save.warmth[id] = count(data.warmth?.[id])
+  }
+  // Older saves have no tips, but their owners learned the basics on the first night
+  if (!Array.isArray(data.learned) && save.night > 1) {
+    save.learned = ['cash', 'walk', 'queue', 'stock', 'box', 'water', 'clean']
+    if (Object.values(save.scenes).some(Boolean)) save.learned.push('talk')
+    if (save.tasted.length) save.learned.push('suggest', 'book')
+    if (save.cat) save.learned.push('cat')
   }
   return save
 }
@@ -67,6 +78,7 @@ export function afterShift(save: Save, s: Shift): Save {
     scenes: { ...s.scenes },
     warmth: perRegular((id) => save.warmth[id] + s.warmth[id]),
     tasted: [...s.tasted],
+    learned: [...s.learned],
     cat: save.cat || s.cat === 'friend',
     best: Math.max(save.best, s.profit),
   }
@@ -93,7 +105,7 @@ export function arrange(save: Save, id: DecorId): Save {
 
 /** What a shift needs to know about everything earned so far. */
 export const perks = (save: Save) => ({
-  night: save.night, upgrades: save.upgrades, scenes: save.scenes, cat: save.cat, goods: save.goods, tasted: save.tasted, decor: save.shown.length,
+  night: save.night, upgrades: save.upgrades, scenes: save.scenes, cat: save.cat, goods: save.goods, tasted: save.tasted, decor: save.shown.length, learned: save.learned,
 })
 
 /** Warm endings need every scene so far seen and mostly kind replies. */

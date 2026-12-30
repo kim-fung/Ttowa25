@@ -21,9 +21,12 @@
           <div><dt data-en="Served" data-ko="손님"></dt><dd id="served">0</dd></div>
         </dl>
       </div>
-      <section id="lesson" aria-live="polite" hidden></section>
-      <ul id="alerts" aria-label="Needs doing 할 일"></ul>
+      <div id="notes">
+        <section id="lesson" aria-live="polite" hidden></section>
+        <ul id="alerts" aria-label="Needs doing 할 일"></ul>
+      </div>
       <section id="receipt" aria-label="Till 계산대" hidden></section>
+      <div id="pointer" aria-hidden="true" hidden><i></i></div>
       <div id="crosshair"></div>
       <div id="stick" aria-hidden="true"><i></i></div>
       <button type="button" id="use" tabindex="-1" aria-label="Use 하기">
@@ -53,9 +56,16 @@
       <h1><span lang="ko">또와25</span><span data-en="Ttowa25: Night Shift" data-ko="야간 근무"></span></h1>
       <p data-en="It's 10pm and you have the store until six. Ring people up, keep the shelves full, and look after the ones who stay for ramyeon." data-ko="밤 10시, 아침 6시까지 가게는 당신 몫이에요. 계산하고, 진열대를 채우고, 라면 먹고 가는 손님들을 챙겨 주세요."></p>
       <button id="start" class="primary"></button>
+      <p class="note" data-en="A night takes about six minutes. It saves when you finish at 6am." data-ko="하룻밤은 약 6분이에요. 아침 6시에 끝나면 저장돼요."></p>
       <button id="open-book" data-book data-en="Flavour book" data-ko="맛 도감"></button>
       <button id="restart" hidden></button>
       <p id="best"></p>
+      <fieldset class="choice" data-setting="lang">
+        <legend data-en="Language" data-ko="언어"></legend>
+        <label><input type="radio" name="lang-title" value="both" />English + 한국어</label>
+        <label><input type="radio" name="lang-title" value="en" />English</label>
+        <label><input type="radio" name="lang-title" value="ko" />한국어</label>
+      </fieldset>
       <fieldset class="choice" data-setting="quality">
         <legend data-en="Graphics" data-ko="그래픽"></legend>
         <label><input type="radio" name="quality-title" value="auto" /><span data-en="Automatic" data-ko="자동"></span></label>
@@ -76,12 +86,6 @@
         <div><dt data-en="Tap" data-ko="누르기"></dt><dd data-en="Scan, take or talk" data-ko="스캔, 집기, 말 걸기"></dd></div>
         <div><dt data-en="Press and hold" data-ko="길게 누르기"></dt><dd data-en="Stock shelves, clean, refill" data-ko="진열, 청소, 물 채우기"></dd></div>
       </dl>
-      <fieldset class="choice" data-setting="lang">
-        <legend data-en="Language" data-ko="언어"></legend>
-        <label><input type="radio" name="lang-title" value="both" />English + 한국어</label>
-        <label><input type="radio" name="lang-title" value="en" />English</label>
-        <label><input type="radio" name="lang-title" value="ko" />한국어</label>
-      </fieldset>
     </main>
 
     <div id="pause" class="screen panel" role="dialog" aria-modal="true" aria-labelledby="pause-title">
@@ -102,8 +106,17 @@
         <label><input type="radio" name="lang-pause" value="en" />English</label>
         <label><input type="radio" name="lang-pause" value="ko" />한국어</label>
       </fieldset>
+      <fieldset class="choice" data-setting="tips">
+        <legend data-en="Tips" data-ko="도움말"></legend>
+        <label><input type="radio" name="tips-pause" value="on" /><span data-en="Show when something is new" data-ko="새로운 일이 생기면 보기"></span></label>
+        <label><input type="radio" name="tips-pause" value="off" /><span data-en="Off" data-ko="끄기"></span></label>
+      </fieldset>
       <button id="resume" class="primary" data-en="Back to work" data-ko="다시 일하기"></button>
       <button data-book data-en="Flavour book" data-ko="맛 도감"></button>
+      <details id="help">
+        <summary data-en="How to play" data-ko="게임 방법"></summary>
+        <ul id="help-list"></ul>
+      </details>
       <button id="quit" data-en="Leave early (this night won't be saved)" data-ko="조기 퇴근 (이번 밤은 저장되지 않아요)"></button>
     </div>
 

@@ -22,7 +22,7 @@ html, body { overscroll-behavior: none; }
 [data-lang='ko'] .t > [lang='en'] { display: none; }
 [data-lang='both'] .t > [lang='ko'] { font-size: 0.88em; opacity: 0.85; }
 [lang='ko'] { word-break: keep-all; }
-[data-lang='both'] :is(#prompt, .bubble, #title h1, #title > p, #title > button, #receipt .deal, #lesson p, #talk .line, #talk .answers, #where, #idcard > p, #intro, #endings p, .panel h2, .panel > p) .t > [lang] { display: block; }
+[data-lang='both'] :is(#prompt, .bubble, #title h1, #title > p, #title > button, #receipt .deal, #lesson p, #talk .line, #talk .answers, #where, #idcard > p, #intro, #endings p, .panel h2, .panel > p, #help li) .t > [lang] { display: block; }
 
 body {
   height: 100dvh;
@@ -80,10 +80,15 @@ body:not([data-screen='playing'], [data-screen='pause']) #hud, body:not([data-sc
 #status dt { font-size: 0.75rem; line-height: 1.3; opacity: 0.8; }
 #status dd { font-weight: 600; line-height: 1.3; font-variant-numeric: tabular-nums; min-width: 3ch; }
 
-#alerts {
+#notes {
   position: absolute;
   top: calc(var(--top) + 4.75rem);
   left: var(--left);
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+}
+#alerts {
   display: grid;
   gap: 0.35rem;
   padding: 0;
@@ -99,9 +104,6 @@ body:not([data-screen='playing'], [data-screen='pause']) #hud, body:not([data-sc
 #alerts li.urgent { background: var(--persimmon-deep); color: #fff; font-weight: 600; }
 
 #lesson {
-  position: absolute;
-  top: calc(var(--top) + 4.75rem);
-  left: var(--left);
   width: min(23rem, 46vw);
   padding: 0.9rem 1.1rem;
   border-radius: 6px;
@@ -109,6 +111,7 @@ body:not([data-screen='playing'], [data-screen='pause']) #hud, body:not([data-sc
 }
 #lesson strong { font: 400 1.2rem/1.2 var(--display); }
 #lesson p { margin: 0.35rem 0 0.6rem; line-height: 1.4; }
+#lesson p:first-child { margin-top: 0; }
 #lesson kbd { background: var(--ink); color: var(--cream); }
 
 #intro {
@@ -251,7 +254,7 @@ body:not([data-screen='playing'], [data-screen='pause']) #hud, body:not([data-sc
 @keyframes toast { 0% { opacity: 0; transform: translateY(8px); } 8%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 
 #bubbles { position: absolute; inset: 0; z-index: 1; }
-#hud > :is(#talk, #where, #idcard, #receipt, #prompt, #lesson) { z-index: 2; }
+#hud > :is(#talk, #where, #idcard, #receipt, #prompt, #notes) { z-index: 2; }
 .bubble { position: absolute; top: 0; left: 0; display: grid; justify-items: center; gap: 0.3rem; will-change: transform; }
 .bubble p { width: max-content; max-width: 17rem; padding: 0.35rem 0.75rem; border-radius: 10px; background: var(--paper); font-size: 0.95rem; line-height: 1.35; text-align: center; }
 .bubble p:empty { display: none; }
@@ -260,6 +263,16 @@ body:not([data-screen='playing'], [data-screen='pause']) #hud, body:not([data-sc
 .bubble meter::-webkit-meter-optimum-value { background: #58b778; }
 .bubble meter::-webkit-meter-suboptimum-value { background: var(--moon); }
 .bubble meter::-webkit-meter-even-less-good-value { background: var(--persimmon); }
+
+.bubble b { display: grid; place-items: center; width: 1.7rem; height: 1.7rem; border-radius: 50%; background: var(--persimmon-deep); color: #fff; font: 400 1.25rem/1 var(--display); box-shadow: 0 0 0 2px var(--cream); }
+
+/* Points at whatever the tip is about */
+#pointer { position: absolute; top: 0; left: 0; z-index: 1; }
+#pointer i { position: absolute; left: -1rem; top: -2.3rem; width: 2rem; height: 1.7rem; background: var(--moon); clip-path: polygon(50% 100%, 0 22%, 0 0, 50% 45%, 100% 0, 100% 22%); filter: drop-shadow(0 0 1px var(--night)); animation: point 1.1s ease-in-out infinite alternate; }
+#pointer:not([data-way='down']) i { transform-origin: 1rem 2.3rem; }
+#pointer[data-way='left'] i { rotate: 90deg; }
+#pointer[data-way='right'] i { rotate: -90deg; }
+@keyframes point { to { transform: translateY(0.45rem); } }
 
 /* Screens */
 .screen { position: fixed; display: none; }
@@ -373,6 +386,11 @@ button:not(.primary, :disabled):hover { background: rgb(27 34 51 / 0.08); }
 #shop h3, #endings h3 { font: 400 1.4rem/1.2 var(--display); }
 #shop h4 { margin-top: 1.1rem; font: 400 1.1rem/1.2 var(--display); color: var(--persimmon-deep); }
 #savings { font-weight: 600; }
+#help { margin-top: 1rem; }
+#help summary { padding: 0.5rem 0; font-weight: 600; cursor: pointer; }
+#help ul { display: grid; gap: 0.6rem; padding: 0 0 0 1.1rem; font-size: 0.92rem; line-height: 1.4; }
+#talk .hint { margin-top: 0.5rem; color: var(--ink-soft); font-size: 0.85rem; }
+#title > p.note { margin-top: 0.6rem; font-size: 0.88rem; }
 #shop .hint { margin-top: 0.15rem; color: var(--ink-soft); font-size: 0.88rem; line-height: 1.35; }
 #shop ul { padding: 0; list-style: none; }
 #shop li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.5rem 0; border-bottom: 1px dashed #b9b3a4; }
@@ -418,9 +436,9 @@ button:not(.primary, :disabled):hover { background: rgb(27 34 51 / 0.08); }
 [data-input='touch'] #clock { font-size: 1.6rem; }
 [data-input='touch'] #status dl { gap: 0.8rem; font-size: 0.85rem; }
 [data-input='touch'] #status dt { font-size: 0.68rem; }
-[data-input='touch'] :is(#alerts, #lesson) { top: calc(var(--top) + 3.6rem); }
-[data-input='touch'] #alerts li { font-size: 0.8rem; }
-[data-input='touch'] #alerts li:nth-child(n + 4) { display: none; }
+[data-input='touch'] #notes { top: calc(var(--top) + 3.6rem); }
+[data-input='touch'] #alerts li { max-width: calc(100vw - 1.5rem); font-size: 0.8rem; line-height: 1.35; }
+[data-input='touch'] #alerts li:nth-child(n + 4), [data-input='touch'] #lesson:not([hidden]) + #alerts li:nth-child(n + 2) { display: none; }
 [data-input='touch'] #lesson { width: min(19rem, 58vw); padding: 0.7rem 0.9rem; font-size: 0.88rem; }
 [data-input='touch'] #lesson button { min-height: 2.75rem; margin-bottom: -0.6rem; text-decoration: underline; text-underline-offset: 0.2em; }
 [data-input='touch'] #receipt { right: calc(var(--right) + 3.5rem); width: min(17rem, 60vw); padding: 0.6rem 0.8rem 0.5rem; font-size: 0.82rem; }
@@ -452,7 +470,14 @@ button:not(.primary, :disabled):hover { background: rgb(27 34 51 / 0.08); }
 @media (orientation: portrait) and (max-width: 640px) {
   [data-input='touch'] #receipt { top: calc(var(--top) + 3.6rem); right: var(--right); width: min(17rem, 72vw); }
   [data-input='touch'] #hud:has(#receipt:not([hidden])) #alerts { display: none; }
-  [data-input='touch'] #hud:has(#receipt:not([hidden])) #lesson { top: auto; bottom: var(--bottom); width: calc(100vw - 1.5rem); }
+  /* Tips run across the top in one low strip, clear of whoever they are about */
+  [data-input='touch'] #lesson:not(:has(strong)):not([hidden]) { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0.8rem; width: calc(100vw - 1.5rem); padding: 0.45rem 0.9rem; font-size: 0.84rem; }
+  [data-input='touch'] #lesson:not(:has(strong)) p { margin: 0; line-height: 1.3; }
+  [data-input='touch'] #lesson:not(:has(strong)) button { margin: 0; }
+  [data-input='touch'] #lesson:not(:has(strong)) button .t > [lang] { display: block; }
+  [data-input='touch'][data-lang='en'] #lesson:not(:has(strong)) button .t > [lang='ko'], [data-input='touch'][data-lang='ko'] #lesson:not(:has(strong)) button .t > [lang='en'] { display: none; }
+  [data-input='touch'] #hud:has(#receipt:not([hidden])) #notes { top: auto; bottom: var(--bottom); }
+  [data-input='touch'] #hud:has(#receipt:not([hidden])) #lesson { width: calc(100vw - 1.5rem); }
   [data-input='touch'] #hud:has(#receipt:not([hidden])):has(#lesson:not([hidden])) :is(#stick, #use) { visibility: hidden; }
   [data-input='touch'] #carrying { bottom: calc(var(--bottom) + 8.8rem); max-width: calc(100vw - 2rem); }
   [data-input='touch'] #toasts { bottom: calc(var(--bottom) + 12.5rem); }
@@ -471,6 +496,9 @@ button:not(.primary, :disabled):hover { background: rgb(27 34 51 / 0.08); }
   /* Cards sit to one side, so the person talking stays in view */
   #talk, #where { left: auto; right: var(--right); width: min(25rem, 44vw); max-height: calc(100dvh - 5.4rem); overflow-y: auto; pointer-events: auto; transform: none; }
   [data-input='touch'] #talk .line { font-size: 0.95rem; }
+  /* Makes room for the hint, so the card never has to scroll */
+  #talk:has(.hint) .about { display: none; }
+  #talk .hint { margin-top: 0.35rem; font-size: 0.8rem; line-height: 1.3; }
   #title { width: min(27rem, 100%); padding-block: 1rem; }
   #title h1 { font-size: 1.3rem; }
   #title > p { margin-top: 0.5rem; font-size: 0.88rem; line-height: 1.35; max-width: none; }
@@ -490,6 +518,7 @@ button:not(.primary, :disabled):hover { background: rgb(27 34 51 / 0.08); }
 @media (prefers-reduced-motion: reduce) {
   #loading .cup i { animation: none; opacity: 0.3; }
   #loaded i, body:not([data-screen='loading']) #loading { transition: none; }
+  #pointer i { animation: none; }
   .toast { animation-name: fade; }
   @keyframes fade { 0%, 100% { opacity: 0; } 8%, 80% { opacity: 1; } }
 }
