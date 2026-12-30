@@ -1,11 +1,9 @@
 import * as THREE from 'three'
-import { PLAYER_START, blocked } from './layout'
+import { PLAYER_START, slide } from './layout'
 
 const EYE = 1.62
 const RADIUS = 0.26
 const SPEED = 2.9
-/** How close people can stand, in metres. */
-const PERSONAL = 0.5
 const KEYS: Record<string, [number, number]> = {
   KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1],
   KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0],
@@ -97,8 +95,8 @@ export class Player {
     this.apply()
   }
 
-  /** `people` are walked around when they stand still, and gently step past you when they move. */
-  update(dt: number, people: readonly { x: number; z: number; moving: boolean }[] = []) {
+  /** People are never in the way here. A full queue used to shut the player out of the counter, so they step aside instead. */
+  update(dt: number) {
     let { x, y: f } = this.stick
     for (const k of this.down) { x += KEYS[k][0]; f += KEYS[k][1] }
     const len = Math.max(1, Math.hypot(x, f))
@@ -107,18 +105,7 @@ export class Player {
     const wish = new THREE.Vector2((x * cos - f * sin) / len, (-x * sin - f * cos) / len).multiplyScalar(SPEED)
     this.velocity.lerp(wish, 1 - Math.exp(-14 * dt))
     const p = this.camera.position
-    const nx = p.x + this.velocity.x * dt
-    const free = (x: number, z: number) => !blocked(x, z, RADIUS) && !people.some((c) => !c.moving && Math.hypot(x - c.x, z - c.z) < Math.min(PERSONAL, Math.hypot(p.x - c.x, p.z - c.z)))
-    if (free(nx, p.z)) p.x = nx
-    const nz = p.z + this.velocity.y * dt
-    if (free(p.x, nz)) p.z = nz
-    for (const c of people) {
-      const d = Math.hypot(p.x - c.x, p.z - c.z)
-      if (d >= PERSONAL || d < 0.01) continue
-      const step = Math.min(PERSONAL - d, dt) / d
-      const [x, z] = [p.x + (p.x - c.x) * step, p.z + (p.z - c.z) * step]
-      if (!blocked(x, z, RADIUS)) { p.x = x; p.z = z }
-    }
+    slide(p, this.velocity.x * dt, this.velocity.y * dt, RADIUS)
     const speed = this.velocity.length()
     this.walked += speed * dt
     this.bob += speed * dt * 3.2

@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { Builder, boxReflections, ignoreShopLight, softenLamps } from './build'
+import { stepAside, type Aside } from './aside'
 import { Counter } from './counter'
 import { FRESH, PRODUCTS, WON, isNoodle, product, type DecorId, type Fixture, type Product, type ProductId } from './data'
 import { CAT_HOME, Decor } from './decor'
@@ -17,7 +18,7 @@ const TAG_ROWS = Math.ceil(PRODUCTS.length / 2)
 /** How much of the shop's light is even glow. The rest comes from the ceiling and casts shadows. */
 const GLOW = 0.64
 
-interface Guest { person: Person; meal: THREE.Group; fed: string; stayed: boolean }
+interface Guest { person: Person; meal: THREE.Group; fed: string; stayed: boolean; aside: Aside }
 
 /** Sitting at a table or the window, whether or not they are eating. */
 const seated = (c: Customer) => c.seat >= 0 && !c.moving && ['eating', 'asleep', 'follow'].includes(c.phase)
@@ -64,6 +65,9 @@ export class World {
   private lamps: { light: THREE.PointLight; power: number; inside: boolean }[] = []
   private ceiling: THREE.DirectionalLight[] = []
   private traffic = { x: 60, wait: 14 }
+  /** Where the player was, and which way they last walked. */
+  private last = { x: 0, z: 0 }
+  private way = { x: 0, z: -1 }
 
   constructor(renderer: THREE.WebGLRenderer, private camera: THREE.PerspectiveCamera, private calm: boolean) {
     this.renderer = renderer
@@ -422,7 +426,8 @@ export class World {
   /** Just above someone's head, for speech bubbles. */
   headOf(c: Customer): THREE.Vector3 {
     const lift = seated(c) ? (c.phase === 'asleep' ? -0.12 : SEATS[c.seat].outside ? 0.02 : 0.19) : 0
-    return new THREE.Vector3(c.x, (this.guests.get(c.id)?.person.top ?? 1.6) + lift + 0.12, c.z)
+    const g = this.guests.get(c.id)
+    return new THREE.Vector3(c.x + (g?.aside.x ?? 0), (g?.person.top ?? 1.6) + lift + 0.12, c.z + (g?.aside.z ?? 0))
   }
 
   /** Puts out the chosen decorations and dresses the store for the time of year. */
@@ -529,7 +534,7 @@ export class World {
 
   /** Everything under the crosshair can change each frame, so targets are gathered on demand. */
   activeTargets(): THREE.Object3D[] {
-    return [...this.targets, ...this.counter.targets, ...[...this.guests.values()].map((g) => g.person.hit)]
+    return [...this.targets, ...this.counter.targets, ...[...this.guests.values()].filter((g) => g.person.group.visible).map((g) => g.person.hit)]
   }
 
   private dismiss(id: number) {
@@ -555,13 +560,17 @@ export class World {
   }
 
   private syncGuests(s: Shift, player: { x: number; z: number }, dt: number) {
+    const [mx, mz] = [player.x - this.last.x, player.z - this.last.z]
+    const moved = Math.hypot(mx, mz)
+    if (moved > 0.004) this.way = { x: mx / moved, z: mz / moved }
+    this.last = { x: player.x, z: player.z }
     for (const id of [...this.guests.keys()]) if (!s.find(id)) this.dismiss(id)
     for (const c of s.customers) {
       let g = this.guests.get(c.id)
       if (!g) {
         const person = this.cast.make(c.model, c.look)
         person.hit.userData.action = { t: 'cust', id: c.id } satisfies Action
-        g = { person, meal: new THREE.Group(), fed: '', stayed: false }
+        g = { person, meal: new THREE.Group(), fed: '', stayed: false, aside: { x: 0, z: 0, side: 0 } }
         this.guests.set(c.id, g)
         this.scene.add(person.group, g.meal)
         person.group.rotation.y = c.heading
@@ -569,9 +578,13 @@ export class World {
       const { person, meal } = g
       const sitting = seated(c)
       g.stayed ||= sitting
-      person.group.position.set(c.x, 0, c.z)
+      // Anyone busy with something stays where it is
+      const settled = sitting || c.phase === 'asleep' || c.phase === 'lost' || s.talk?.id === c.id || (c.phase === 'cook' && !c.moving)
+      stepAside(g.aside, c, player, this.way, settled ? 0 : c.moving ? 0.25 : 0.42, dt)
+      const [px, pz] = [c.x + g.aside.x, c.z + g.aside.z]
+      person.group.position.set(px, 0, pz)
       // Nobody wants to see the inside of a head
-      person.group.visible = Math.hypot(player.x - c.x, player.z - c.z) > 0.36
+      person.group.visible = Math.hypot(player.x - px, player.z - pz) > (person.group.visible ? 0.38 : 0.45)
       person.carry(c.phase === 'leave' && c.served && !g.stayed && c.basket.length > 0)
       const [dx, dz] = [player.x - c.x, player.z - c.z]
       const heading = ASKING.includes(c.phase) && !c.moving && Math.hypot(dx, dz) < 2.6 ? Math.atan2(dx, dz) : c.heading

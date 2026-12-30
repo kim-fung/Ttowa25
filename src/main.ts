@@ -361,7 +361,7 @@ async function boot() {
       const friend = shift.find(shift.talk?.id)
       player.kneeling = shift.customers.some((c) => c.phase === 'lost' && c.care > 0 && !!c.speech && Math.hypot(c.x - camera.position.x, c.z - camera.position.z) < 2)
       if (friend) player.face(world.headOf(friend).setY(1.32), dt)
-      else player.update(dt, shift.customers)
+      else player.update(dt)
       camera.updateMatrixWorld()
       if (Math.floor(player.walked / 0.72) !== stride) { stride = Math.floor(player.walked / 0.72); sound.play('step') }
       doing = interact(dt)

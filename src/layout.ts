@@ -152,6 +152,12 @@ export function blocked(x: number, z: number, r: number): boolean {
   return COLLIDERS.some((c) => x > c.x0 - r && x < c.x1 + r && z > c.z0 - r && z < c.z1 + r)
 }
 
+/** Moves along whichever way is open, so walking into a shelf at an angle slides past it. Only the store itself can stop anyone. */
+export function slide(p: Point, dx: number, dz: number, r: number) {
+  if (!blocked(p.x + dx, p.z, r)) p.x += dx
+  if (!blocked(p.x, p.z + dz, r)) p.z += dz
+}
+
 const centre = (i: number): Point => ({
   x: BOUNDS.x0 + ((i % COLS) + 0.5) * CELL,
   z: BOUNDS.z0 + (Math.floor(i / COLS) + 0.5) * CELL,
