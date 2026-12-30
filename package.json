@@ -2,6 +2,11 @@
   "name": "ttowa25",
   "version": "0.1.0",
   "description": "Work the night shift at a Korean convenience store",
+  "homepage": "https://kim-fung.github.io/Ttowa25/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kim-fung/Ttowa25.git"
+  },
   "scripts": {
     "test": "vitest run",
     "dev": "vite",

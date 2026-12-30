@@ -22,6 +22,7 @@ Ring people up, count change, check IDs, take parcels and keep the shelves full.
 | **Help people out.** A lost child, a sleeper at the window, someone who can't find the seaweed. | **Get to know the regulars.** Four people, ten nights and two endings shaped by what you say. |
 | ![The store in the first snow](docs/snow.jpg) | ![Cherry blossom outside the store](docs/spring.jpg) |
 | **Stay for the seasons.** Six special nights, from cherry blossom to Christmas. | **Make it yours.** Spend your profit on equipment, new products and decorations. |
+| ![A cork board with a receipt, a paw print and a child's drawing](docs/board.jpg) | ![Sunrise over the store at 6am](docs/morning.jpg) |
 | **Fill the board.** Ten keepsakes from the people you've helped go up by the till and stay there. | **See the sun come up.** Every morning has a memory, a look at tomorrow and a postcard to send. |
 
 Collect all 18 flavours in the flavour book:
@@ -41,7 +42,7 @@ Collect all 18 flavours in the flavour book:
 | T | Skip the first lessons, or close a tip | | |
 | Esc | Pause and settings | | |
 
-You can play in English, Korean or both at once. If it runs slowly, set **Graphics** to **Medium** or **Low** on the title screen or in the pause menu, and check that hardware acceleration is on in your browser.
+You can play in English, Korean or both at once. **Graphics** starts on **Automatic**, which adjusts to your device in the first few seconds. If it still runs slowly, choose **Low** on the title screen or in the pause menu, and check that hardware acceleration is on in your browser.
 
 ## Run it yourself
 
@@ -56,6 +57,10 @@ npm run dev
 
 Every push to `main` is tested, built and published to GitHub Pages.
 
+## Found a problem?
+
+[Open an issue](https://github.com/kim-fung/Ttowa25/issues/new/choose) in English or Korean. Corrections to the Korean text are very welcome.
+
 ## How it's made
 
 TypeScript, [Vite](https://vite.dev) and [three.js](https://threejs.org). The store, characters, packaging, signs, music and voices are all made in code.
@@ -64,13 +69,16 @@ TypeScript, [Vite](https://vite.dev) and [three.js](https://threejs.org). The st
 | --- | --- |
 | `data.ts`, `story.ts` | Products, flavours, prices, regulars, nights and seasons. Start here to change the game. |
 | `game.ts`, `save.ts`, `layout.ts` | The rules, saved progress and floor plan, with no 3D code |
-| `world.ts`, `hands.ts`, `counter.ts`, `people.ts` | Everything that moves |
+| `tips.ts` | The one-time tips that introduce each feature |
+| `world.ts`, `hands.ts`, `counter.ts`, `people.ts`, `aside.ts` | Everything that moves |
 | `extras.ts` | Keepsakes, the manager's nightly favour, things customers notice and tomorrow's forecast |
 | `store.ts`, `street.ts`, `decor.ts`, `board.ts` | The store, the street, decorations, seasonal looks and the keepsake board |
 | `packs.ts`, `stock.ts` | Packaging and how it fills the shelves |
 | `build.ts`, `materials.ts`, `paint.ts` | Shared drawing tools |
+| `pace.ts` | Automatic graphics quality |
+| `postcard.ts` | The morning postcard |
 | `audio.ts` | Music, voices and sounds |
-| `player.ts`, `touch.ts`, `ui.ts`, `style.css` | Controls, menus and on-screen display |
+| `main.ts`, `player.ts`, `touch.ts`, `ui.ts`, `style.css` | Start-up, controls, menus and on-screen display |
 
 ## Licence
 

@@ -694,5 +694,7 @@ export class World {
     else tr.x = Math.max(stop, tr.x - dt * Math.min(9.5, 0.4 + Math.abs(tr.x - stop) * 1.1))
     this.street.taxi.position.set(tr.x, -0.12, 11.75)
     this.street.taxi.rotation.y = Math.PI
+    // Nothing drives past in front of the sunrise or the postcard
+    this.street.taxi.visible = !this.sunrise
   }
 }

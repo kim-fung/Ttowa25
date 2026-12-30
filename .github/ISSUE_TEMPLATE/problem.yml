@@ -1,0 +1,24 @@
+name: Report a problem · 문제 알리기
+description: Something broke, ran slowly or read oddly · 오류, 느린 화면, 어색한 문장
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened? · 어떤 일이 있었나요?
+      description: Say what you were doing just before. A screenshot helps. · 바로 전에 하던 일을 알려 주세요. 화면 사진이 있으면 더 좋아요.
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and browser · 기기와 브라우저
+      placeholder: iPhone 15, Safari
+  - type: dropdown
+    id: graphics
+    attributes:
+      label: Graphics setting · 그래픽 설정
+      options:
+        - Automatic · 자동
+        - Low · 낮음
+        - Medium · 보통
+        - High · 높음
