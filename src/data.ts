@@ -166,10 +166,10 @@ export const WISHES: Wish[] = [
 /** Money for filling in the flavour book. */
 export const BOOK_REWARDS: Record<number, number> = { 6: 10000, 12: 20000, 18: 50000 }
 
-export type Model = 'minjae' | 'park' | 'sora' | 'okja' | 'child' | 'suit' | 'dress' | 'blazer' | 'knit' | 'tee'
+export type Model = 'minjae' | 'park' | 'sora' | 'okja' | 'child' | 'suit' | 'dress' | 'blazer' | 'knit' | 'tee' | 'nurse' | 'rider' | 'hiker' | 'idol' | 'pyjama' | 'busker' | 'parka' | 'visitor'
 
 export interface CustomerType {
-  id: 'office' | 'neighbour' | 'student' | 'taxi' | 'granny' | 'child'
+  id: 'office' | 'neighbour' | 'student' | 'taxi' | 'granny' | 'child' | 'pyjama' | 'nurse' | 'rider' | 'padded' | 'visitor' | 'hiker' | 'idol' | 'busker'
   label: Text
   models: Model[]
   speed: number
@@ -181,6 +181,13 @@ export interface CustomerType {
   young: boolean
   hello: Text[]
   chat: Text[]
+  /** The first night they turn up, and the earliest hour, counted on from 22. */
+  from?: number
+  after?: number
+  /** Stays home in a heatwave. */
+  cool?: boolean
+  /** What two of them say to each other. */
+  banter?: Text[][]
 }
 
 export const CUSTOMERS: CustomerType[] = [
@@ -213,6 +220,98 @@ export const CUSTOMERS: CustomerType[] = [
       tx('Do you ever sleep? I forgot what it feels like.', '잠은 주무세요? 전 자는 게 뭔지 까먹었어요.'),
       tx('Four people in the group. One is a bear emoji who never replies.', '조원이 네 명인데 한 명은 답장 없는 곰 이모티콘이에요.'),
     ],
+  },
+]
+
+/** People with a reason to be up. They turn up over the first few nights, and never more than one group of each at a time. */
+export const NIGHT_OWLS: CustomerType[] = [
+  {
+    id: 'pyjama', label: tx('Neighbour in pyjamas', '잠옷 입은 이웃'), models: ['pyjama'], from: 1, speed: 1, patience: 1.15, young: true,
+    likes: ['milk', 'milk', 'bread', 'choco', 'cup', 'jelly', 'steamed', 'sweet', 'seaweed', 'berry', 'potato'], staysChance: 0.5, cashChance: 0.3,
+    hello: [tx("Don't tell my bed.", '침대엔 비밀이에요.'), tx('I dressed up for this.', '나름 차려입고 나왔어요.'), tx('The bear wanted a snack.', '곰이 간식 먹고 싶대요.')],
+    chat: [
+      tx('I counted sheep. One of them looked hungry.', '양을 세는데 한 마리가 배고파 보이더라고요.'),
+      tx('I live thirty steps away. It felt silly to look for my shoes.', '집이 서른 걸음 거리예요. 신발 찾기도 애매해서요.'),
+      tx('I was in bed by nine. The bed was very proud.', '아홉 시에 누웠어요. 침대가 뿌듯해했죠.'),
+    ],
+    banter: [[tx('Is it still a sleepover if nobody sleeps?', '아무도 안 자는데 잠옷 파티 맞아?'), tx("We're wearing the clothes.", '옷은 입었잖아.'), tx("That's half of it.", '그럼 반은 한 거네.')]],
+  },
+  {
+    id: 'nurse', label: tx('Night nurse', '야간 간호사'), models: ['nurse'], from: 1, speed: 1.4, patience: 1, young: false,
+    likes: ['kimbap', 'kimbap', 'coffee', 'coffee', 'sandwich', 'cup', 'dosirak', 'vitamin', 'ginseng', 'choco', 'warmer', 'mint', 'steamed'], staysChance: 0.65, cashChance: 0.08,
+    hello: [tx('Lunch, finally.', '이제야 점심 먹어요.'), tx('My feet clocked out first.', '발은 벌써 퇴근했어요.'), tx('If my phone rings, I was never here.', '전화 오면 저 여기 없는 거예요.')],
+    chat: [
+      tx('Everyone on the ward is asleep. I left on tiptoe, just in case.', '병동은 다들 주무세요. 혹시 몰라서 발끝으로 나왔어요.'),
+      tx('A patient told me to get some rest. He rings for me every ten minutes.', '환자분이 저보고 좀 쉬래요. 십 분마다 부르시면서요.'),
+      tx("Never say it's a quiet night. I said it once.", "'오늘 조용하다'는 말은 하면 안 돼요. 저 한 번 해 봤거든요."),
+    ],
+    banter: [[tx('How long do we have?', '우리 몇 분 남았어?'), tx('Eleven minutes.', '십일 분.'), tx("That's a feast.", '그 정도면 잔치지.')]],
+  },
+  {
+    id: 'rider', label: tx('Delivery rider', '배달 기사'), models: ['rider'], from: 2, speed: 1.5, patience: 0.9, young: false,
+    likes: ['ramyeon', 'ramyeon', 'kimbap', 'coffee', 'dosirak', 'steamed', 'ginseng', 'vitamin', 'warmer', 'tea', 'corn', 'onion'], staysChance: 0.7, cashChance: 0.14,
+    hello: [tx("This one's for me.", '이건 제가 먹을 거예요.'), tx("I'm on my break. All six minutes of it.", '지금 쉬는 시간이에요. 육 분이나요.'), tx("I've been smelling fried chicken all night.", '밤새 남의 치킨 냄새만 맡았어요.')],
+    chat: [
+      tx('Even the lift knows me.', '이젠 엘리베이터도 절 알아봐요.'),
+      tx('Someone at the top of the hill ordered one ice cream. We both knew it was a race.', '언덕 꼭대기에서 아이스크림 하나를 시키셨어요. 서로 시합인 걸 알았죠.'),
+      tx("There's a dog in Building 3 who waits for me. I don't think it's about the food.", '3동에 절 기다리는 강아지가 있어요. 음식 때문은 아닌 것 같아요.'),
+    ],
+    banter: [[tx('How many hills tonight?', '오늘 언덕 몇 개 탔어?'), tx('One. Nine times.', '하나. 아홉 번.')]],
+  },
+  {
+    id: 'padded', label: tx('Student in a long padded coat', '롱패딩 입은 학생'), models: ['parka'], from: 2, cool: true, speed: 1.1, patience: 1.05, young: true,
+    likes: ['steamed', 'steamed', 'cup', 'ramyeon', 'warmer', 'tea', 'sweet', 'choco', 'pumpkin', 'coffee', 'berry', 'chips'], staysChance: 0.75, cashChance: 0.16,
+    hello: [tx("I'm wearing my blanket.", '이불을 입고 왔어요.'), tx("My wallet's in here somewhere.", '지갑이 여기 어딘가에 있어요.'), tx('Is it warm in here, or is it the coat?', '여기가 따뜻한 거예요, 패딩이 따뜻한 거예요?')],
+    chat: [
+      tx("I found last year's bus card in this pocket. And a tangerine. Let's not talk about the tangerine.", '주머니에서 작년 교통카드가 나왔어요. 귤도요. 귤 얘긴 안 할래요.'),
+      tx('The library turns its heating off at eleven. This coat never does.', '도서관은 열한 시면 난방을 꺼요. 이 패딩은 안 꺼요.'),
+      tx("My mum bought it big so I'd grow into it. I'm twenty-three.", '크면 맞을 거라고 엄마가 큰 걸 사 주셨어요. 저 스물세 살이에요.'),
+    ],
+    banter: [[tx("Which one's you?", '누가 너야?'), tx('The one with cold hands.', '손 시린 쪽.'), tx("That doesn't help.", '그걸론 모르겠는데.')]],
+  },
+  {
+    id: 'visitor', label: tx('Traveller', '여행자'), models: ['visitor'], from: 3, speed: 1.05, patience: 1.2, young: false,
+    likes: ['milk', 'milk', 'kimbap', 'ramyeon', 'cup', 'yakgwa', 'seaweed', 'soju', 'onion', 'pumpkin', 'figure', 'steamed', 'berry'], staysChance: 0.75, cashChance: 0.45,
+    hello: [tx('I said hello to your door. It said hello back.', '문에 인사했더니 문도 인사하네요.'), tx("My body thinks it's lunchtime.", '제 몸은 지금 점심시간이래요.'), tx('I came in for one photo. Now I have a basket.', '사진 한 장만 찍으려고 했는데 바구니를 들고 있네요.')],
+    chat: [
+      tx("I've seen two palaces and a mountain. I've stayed here the longest.", '궁 두 곳이랑 산 하나를 봤는데, 여기 제일 오래 있었어요.'),
+      tx('My guidebook gives this street half a sentence. It deserves a whole one.', '여행 책에 이 골목이 반 줄 나와요. 한 줄은 돼야 하는데.'),
+      tx("I told my family I'm eating well. I didn't say where.", '가족한테 잘 먹고 있다고 했어요. 어디서인지는 말 안 했고요.'),
+    ],
+    banter: [[tx('Where are we on the map?', '우리 지도에서 어디야?'), tx('Under the noodle stain.', '라면 국물 자국 밑에.'), tx('Good. Somewhere warm.', '좋네. 따뜻한 데네.')]],
+  },
+  {
+    id: 'hiker', label: tx('Hiking auntie', '등산 이모님'), models: ['hiker'], from: 3, after: 27.5, speed: 1.3, patience: 1.1, young: false,
+    likes: ['kimbap', 'kimbap', 'kimbap', 'tea', 'ginseng', 'choco', 'mint', 'yakgwa', 'vitamin', 'warmer', 'coffee', 'steamed'], staysChance: 0.35, cashChance: 0.5,
+    hello: [tx('Just a little hill today.', '오늘은 동네 뒷산만 가요.'), tx("We're a bit early. The mountain's still asleep.", '좀 일찍 나왔어요. 산도 아직 자네요.'), tx('Have a tangerine. I brought eleven.', '귤 하나 드세요. 열한 개 가져왔어요.')],
+    chat: [
+      tx('We packed more food than usual.', '오늘은 간식을 좀 많이 챙겼어요.'),
+      tx("It's two hours up and four hours of lunch.", '올라가는 데 두 시간, 점심 먹는 데 네 시간이에요.'),
+      tx('My knees complain on the stairs. On a mountain, not a word.', '계단에선 아프다던 무릎이 산에선 한마디도 안 해요.'),
+    ],
+    banter: [[tx('Did you bring the cucumbers?', '오이 챙겼어?'), tx('Twelve.', '열두 개.'), tx('There are two of us.', '우리 둘이잖아.'), tx("We'll make friends.", '가서 사귀면 되지.')]],
+  },
+  {
+    id: 'idol', label: tx('Trainee', '연습생'), models: ['idol'], from: 4, speed: 1.35, patience: 1, young: true,
+    likes: ['tea', 'vitamin', 'jelly', 'berry', 'kimbap', 'ramyeon', 'ramyeon', 'sweet', 'mint', 'figure', 'milk', 'steamed'], staysChance: 0.6, cashChance: 0.1,
+    hello: [tx('My knees know the choreography.', '무릎은 안무를 다 외웠어요.'), tx("Is there sugar in this? No, don't tell me.", '여기 설탕 들어갔어요? 아니, 말하지 마세요.'), tx('I only came out for some air. Honestly.', '바람만 쐬러 나온 거예요. 진짜로요.')],
+    chat: [
+      tx("The mirror's seen enough of me today.", '거울도 오늘은 저한테 지쳤을 거예요.'),
+      tx("I practised smiling for two hours. This one's real, though.", '웃는 연습을 두 시간 했어요. 근데 지금은 진짜예요.'),
+      tx("If I debut, I'll sign something for you. If I don't, I'll still come for the ramyeon.", '데뷔하면 사인해 드릴게요. 못 해도 라면 먹으러 올게요.'),
+    ],
+    banter: [[tx('Five, six, seven…', '다섯, 여섯, 일곱…'), tx("We're on a break.", '우리 쉬는 시간이야.'), tx("My legs didn't hear.", '다리가 못 들었나 봐.')]],
+  },
+  {
+    id: 'busker', label: tx('Street musician', '거리 가수'), models: ['busker'], from: 4, speed: 1.1, patience: 1.2, young: true,
+    likes: ['ramyeon', 'cup', 'coffee', 'beer', 'steamed', 'mint', 'mint', 'tea', 'warmer', 'bread', 'corn', 'potato'], staysChance: 0.8, cashChance: 0.75,
+    hello: [tx('My audience was mostly pigeons.', '관객은 거의 비둘기였어요.'), tx("Don't mind the guitar. He's with me.", '기타는 신경 쓰지 마세요. 일행이에요.'), tx('My fingers are asking for something warm.', '손가락이 따뜻한 걸 찾네요.')],
+    chat: [
+      tx("They stayed for three songs, the pigeons. That's my record.", '비둘기들이 세 곡이나 듣고 갔어요. 최고 기록이에요.'),
+      tx("Someone asked for the song that goes 'la la la'. I knew four of them.", "'라라라' 하는 노래를 신청하셨는데, 아는 게 네 곡이나 되더라고요."),
+      tx("I wrote a song about this shop. It's mostly the door chime.", '이 가게 노래를 만들었어요. 거의 출입문 소리예요.'),
+    ],
+    banter: [[tx('We made enough for one ramyeon.', '오늘 라면 한 그릇 값 벌었다.'), tx('Two pairs of chopsticks, then.', '그럼 젓가락은 두 개.')]],
   },
 ]
 

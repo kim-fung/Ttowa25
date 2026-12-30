@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BOOK_REWARDS, BORN_BY, CASH_KEYS, CUSTOMERS, DECOR, FLAVOURS, FRESH, LOCKED, PRODUCTS, RULES, UPGRADES, WISHES, areaOf, named, type ProductId } from './data'
+import { BOOK_REWARDS, BORN_BY, CASH_KEYS, CUSTOMERS, DECOR, FLAVOURS, FRESH, LOCKED, NIGHT_OWLS, PRODUCTS, RULES, UPGRADES, WISHES, areaOf, named, type ProductId } from './data'
 import { KEEPSAKES, REMARKS, forecast, keepsakes } from './extras'
 import { Shift, pieces, type Customer, type ShiftOptions } from './game'
 import { ASK_SPOT, TASTE_SPOT, BREAKER, BURNERS, CAT, COOK_WAIT, CRATES, CUBBIES, CUBBY, DROPOFF, PLAYER_START, PUDDLES, QUEUE, SEATS, SEAT_WAIT, SHELVES, SOLID, STATION, STREET, blocked, findPath } from './layout'
@@ -977,6 +977,60 @@ describe('the ramyeon library', () => {
     const { s } = asking(34, { tasted: FLAVOURS.map((f) => f.id).filter((id) => id !== 'ramyeon10').slice(0, 5) })
     s.perform({ t: 'flavour', pid: 'ramyeon', v: 10 })
     expect(s.stats.bonus).toBe(RULES.tip + BOOK_REWARDS[6])
+  })
+})
+
+describe('night owls', () => {
+  /** Everyone who walks in over a few nights, without letting them stay. */
+  const visitors = (night: number, time: number, plan?: Partial<Shift['plan']>) => {
+    const seen = new Set<string>()
+    for (let seed = 1; seed < 30; seed++) {
+      const s = make(seed, { night, plan: { ...quiet, ...plan } })
+      s.time = time
+      for (let i = 0; i < 12; i++) { seen.add(s.spawn().type.id); s.customers.length = 0 }
+    }
+    return seen
+  }
+  const [late, early] = [RULES.shiftSeconds * 0.8, RULES.shiftSeconds * 0.1]
+
+  it('introduces new kinds of people over the first few nights', () => {
+    const owls = (night: number, time: number) => NIGHT_OWLS.filter((o) => visitors(night, time).has(o.id)).map((o) => o.id)
+    expect(owls(1, late)).toEqual(['pyjama', 'nurse'])
+    expect(owls(2, late)).toEqual(['pyjama', 'nurse', 'rider', 'padded'])
+    expect(owls(4, late)).toEqual(NIGHT_OWLS.map((o) => o.id))
+    expect(visitors(4, late).has('office')).toBe(true)
+  })
+
+  it('keeps hikers for the early morning and padded coats out of a heatwave', () => {
+    expect(visitors(4, early).has('hiker')).toBe(false)
+    expect(visitors(4, late, { season: 'heat' }).has('padded')).toBe(false)
+  })
+
+  it('brings in new faces before repeating anyone, one group at a time', () => {
+    const s = make(8, { night: 6 })
+    s.time = late
+    const types = Array.from({ length: 60 }, () => s.spawn().type.id).filter((id) => NIGHT_OWLS.some((o) => o.id === id))
+    expect(types).toHaveLength(NIGHT_OWLS.length)
+    expect(new Set(types).size).toBe(NIGHT_OWLS.length)
+  })
+
+  it('gives everyone something to say in both languages, and something to buy', () => {
+    for (const o of NIGHT_OWLS) {
+      expect(o.hello.length).toBeGreaterThan(2)
+      expect(o.chat.length).toBeGreaterThan(2)
+      for (const line of [o.label, ...o.hello, ...o.chat, ...o.banter!.flat()]) { expect(line.en).toMatch(/[a-z]/i); expect(line.ko).toMatch(/[가-힣]/) }
+      expect(o.likes.filter((id) => !(LOCKED as ProductId[]).includes(id)).length).toBeGreaterThan(6)
+    }
+  })
+
+  it('never dresses two friends the same', () => {
+    for (let seed = 1; seed < 60; seed++) {
+      const s = make(seed, { night: 5 })
+      s.time = late
+      const [a, b] = s.spawnPair()
+      if (a.model === b.model) expect(Math.floor(b.look / 7) - Math.floor(a.look / 7)).toBe(1)
+      if (a.type.banter) expect(b.type).toBe(a.type)
+    }
   })
 })
 

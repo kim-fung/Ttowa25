@@ -20,7 +20,8 @@ const TAG_ROWS = Math.ceil(PRODUCTS.length / 2)
 /** How much of the shop's light is even glow. The rest comes from the ceiling and casts shadows. */
 const GLOW = 0.64
 
-interface Guest { person: Person; meal: THREE.Group; fed: string; stayed: boolean; aside: Aside }
+/** `joy` and `wave` are how many seconds of each are left. */
+interface Guest { person: Person; meal: THREE.Group; fed: string; stayed: boolean; aside: Aside; mood: number; joy: number; wave: number; greeted: boolean }
 
 /** Sitting at a table or the window, whether or not they are eating. */
 const seated = (c: Customer) => c.seat >= 0 && !c.moving && ['eating', 'asleep', 'follow'].includes(c.phase)
@@ -613,8 +614,11 @@ export class World {
     this.guests.delete(id)
   }
 
-  private motion(c: Customer, talking: boolean): Motion {
-    if (c.moving) return 'walk'
+  private motion(c: Customer, talking: boolean, g: Guest): Motion {
+    const upright = !seated(c) && c.phase !== 'asleep' && c.phase !== 'lost'
+    if (c.moving) return g.joy > 0 || (c.phase === 'leave' && c.mood >= 95) ? 'skip' : 'walk'
+    if (upright && g.joy > 0) return 'cheer'
+    if (upright && g.wave > 0) return 'wave'
     if (c.phase === 'follow' && c.seat >= 0) return c.basket.length && !c.speech ? 'sit' : 'rest'
     switch (c.phase) {
       case 'asleep': return 'sleep'
@@ -639,7 +643,7 @@ export class World {
       if (!g) {
         const person = this.cast.make(c.model, c.look)
         person.hit.userData.action = { t: 'cust', id: c.id } satisfies Action
-        g = { person, meal: new THREE.Group(), fed: '', stayed: false, aside: { x: 0, z: 0, side: 0 } }
+        g = { person, meal: new THREE.Group(), fed: '', stayed: false, aside: { x: 0, z: 0, side: 0 }, mood: c.mood, joy: 0, wave: 0, greeted: false }
         this.guests.set(c.id, g)
         this.scene.add(person.group, g.meal)
         person.group.rotation.y = c.heading
@@ -661,7 +665,12 @@ export class World {
       // Stools swivel, so whoever sits at the window can turn round to talk.
       const swivel = talking && sitting && !SEATS[c.seat].outside ? THREE.MathUtils.clamp(wrap(Math.atan2(dx, dz) - c.heading), -2, 2) * 0.85 : 0
       person.group.rotation.y += wrap(heading + swivel - person.group.rotation.y) * Math.min(1, dt * (swivel ? 4 : 9))
-      person.play(this.motion(c, talking), c.moving ? c.type.speed / 1.3 : 1)
+      // Something lovely just happened, or it is their turn at the till
+      if (c.mood - g.mood >= 12) g.joy = 1.8
+      else g.joy -= dt
+      g.mood = c.mood
+      if (c.phase === 'till' && !c.moving && !g.greeted) { g.greeted = true; g.wave = 1.5 } else g.wave -= dt
+      person.play(this.motion(c, talking, g), c.moving ? c.type.speed / 1.3 : 1)
       person.feel(c.mood, !!c.speech || (talking && s.talk?.stage !== 'replies'))
       const angle = wrap(Math.atan2(dx, dz) - person.group.rotation.y)
       const attentive = c.phase !== 'asleep' && !c.moving && Math.hypot(dx, dz) < 3.2 && Math.abs(angle) < 1.7 && (c.phase === 'till' || c.phase === 'eating' || !!c.speech)

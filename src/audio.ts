@@ -21,6 +21,8 @@ const VOICES: Record<Model, [pitch: number, lilt: number, wave: OscillatorType, 
   minjae: [178, 0.13, 'triangle', 0.098], park: [104, 0.09, 'sawtooth', 0.122], sora: [236, 0.16, 'triangle', 0.088], okja: [208, 0.27, 'sawtooth', 0.128],
   child: [402, 0.24, 'triangle', 0.09], suit: [126, 0.12, 'sawtooth', 0.104], dress: [262, 0.2, 'triangle', 0.094], blazer: [226, 0.15, 'sawtooth', 0.092],
   knit: [198, 0.14, 'triangle', 0.112], tee: [158, 0.17, 'sawtooth', 0.082],
+  nurse: [244, 0.13, 'triangle', 0.1], rider: [142, 0.15, 'sawtooth', 0.076], hiker: [252, 0.3, 'sawtooth', 0.098], idol: [286, 0.22, 'triangle', 0.084],
+  pyjama: [184, 0.11, 'triangle', 0.13], busker: [136, 0.2, 'triangle', 0.106], parka: [216, 0.18, 'triangle', 0.09], visitor: [206, 0.24, 'triangle', 0.1],
 }
 /** The two loudest bands of a few vowels: a, i, u, e, o. */
 const VOWELS = [[780, 1250], [310, 2250], [340, 820], [520, 1850], [470, 900]]

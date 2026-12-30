@@ -1,5 +1,5 @@
 import {
-  AREAS, BANTER, BOOK_REWARDS, BORN_BY, CASH_KEYS, CHILD, CUSTOMERS, FLAVOURS, FRESH, GRANNY, LOCKED, PRODUCTS, RULES, TASTES, WISHES, WON, areaOf, flavour, heat, isNoodle, named, product, tx,
+  AREAS, BANTER, BOOK_REWARDS, BORN_BY, CASH_KEYS, CHILD, CUSTOMERS, FLAVOURS, FRESH, GRANNY, LOCKED, NIGHT_OWLS, PRODUCTS, RULES, TASTES, WISHES, WON, areaOf, flavour, heat, isNoodle, named, product, tx,
   type Area, type CustomerType, type Flavour, type Model, type DecorId, type Noodle, type ProductId, type Text, type UpgradeId, type Wish,
 } from './data'
 import { KEEPSAKES, REMARKS, requestFor, type KeepsakeId, type Request, type RequestId } from './extras'
@@ -195,6 +195,8 @@ export class Shift {
   private heard = new Set<string>()
   /** Lines used tonight, so nobody says the same thing twice until everything has been said. */
   private used = new Set<Text>()
+  /** Night owls who have already been in tonight. */
+  private met = new Set<CustomerType['id']>()
   private decor: Set<DecorId>
   private startMood: number
   private rng: () => number
@@ -241,9 +243,11 @@ export class Shift {
   get boxSize() { return this.upgrades.has('trolley') ? 10 : RULES.boxSize }
   get tutorial() { return TUTORIAL[this.step] ?? null }
 
+  /** Counts on past midnight, so 24 is midnight. */
+  private get hour() { return RULES.startHour + Math.min(1, this.time / RULES.shiftSeconds) * RULES.shiftHours }
+
   get clock(): string {
-    const hours = RULES.startHour + Math.min(1, this.time / RULES.shiftSeconds) * RULES.shiftHours
-    const minutes = Math.floor(hours * 60 + 1e-6)
+    const minutes = Math.floor(this.hour * 60 + 1e-6)
     return `${String(Math.floor(minutes / 60) % 24).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
   }
 
@@ -853,7 +857,7 @@ export class Shift {
 
   spawn(o: { type?: CustomerType; plan?: ProductId[]; model?: Model; regular?: RegularId; pay?: 'card' | 'cash'; parcel?: boolean } = {}): Customer {
     const from = this.pick(STREET)
-    const type = o.type ?? this.pick(CUSTOMERS)
+    const type = o.type ?? this.passerBy()
     const social = this.night > 1 && !o.plan && !o.regular && !o.parcel
     const parcel = o.parcel ?? (!o.plan && this.plan.parcels && this.rng() < 0.14)
     const c: Customer = {
@@ -873,15 +877,25 @@ export class Shift {
     return c
   }
 
+  /** Whoever walks in next. New faces come first, so every night has a few. */
+  private passerBy(): CustomerType {
+    const out = NIGHT_OWLS.filter((o) => this.night >= o.from! && this.hour >= (o.after ?? 0) && !(o.cool && this.plan.season === 'heat') && !this.customers.some((c) => c.type === o))
+    if (!out.length || this.rng() < 0.5) return this.pick(CUSTOMERS)
+    const fresh = out.filter((o) => !this.met.has(o.id))
+    const type = this.pick(fresh.length ? fresh : out)
+    this.met.add(type.id)
+    return type
+  }
+
   /** Two friends: one shops and pays, the other keeps them company. */
   spawnPair(): [Customer, Customer] {
     const a = this.spawn({ parcel: false })
     a.stays = true
-    const type = this.rng() < 0.7 ? a.type : this.pick(CUSTOMERS)
+    const type = a.type.banter || this.rng() < 0.7 ? a.type : this.pick(CUSTOMERS)
     const others = type.models.filter((m) => m !== a.model)
     const b = this.spawn({ type, plan: [], model: others.length ? this.pick(others) : undefined })
-    // Three hairstyles for each outfit, so friends never look like twins
-    if (b.look % 3 === a.look % 3) b.look++
+    // The next colour along, so friends never look like twins
+    if (b.model === a.model) b.look = a.look + 7
     Object.assign(b, { phase: 'follow', leader: a.id, friend: a.id, x: a.x, z: a.z + 0.5 })
     a.friend = b.id
     return [a, b]
@@ -963,7 +977,7 @@ export class Shift {
       const l = c.phase === 'follow' && this.find(c.leader)
       if (!l || c.moving || l.moving || l.phase === 'till' || l.phase === 'ask' || l.phase === 'where' || engaged(c.id) || (c.chatIn -= dt) > 0) continue
       c.chatIn = 26
-      this.duets.push({ a: l.id, b: c.id, lines: this.pick(BANTER), i: 0, wait: 0 })
+      this.duets.push({ a: l.id, b: c.id, lines: this.pick(l.type === c.type && l.type.banter && this.rng() < 0.6 ? l.type.banter : BANTER), i: 0, wait: 0 })
     }
     const eating = this.customers.filter((c) => c.regular && c.phase === 'eating' && !c.moving && (c.chatted || c.timer < RULES.eatSeconds + 14))
     for (const { who, lines } of this.talk || eating.length < 2 ? [] : [...REGULAR_BANTER].sort(() => this.rng() - 0.5)) {
@@ -1213,11 +1227,11 @@ export class Shift {
       if (this.season && this.rng() < 0.35) return this.fresh(this.season.hello)
       const { rain, season } = this.plan
       const now = {
-        rain, snow: season === 'snow' || season === 'christmas', heat: season === 'heat', cat: this.cat === 'friend', hour: RULES.startHour + (this.time / RULES.shiftSeconds) * RULES.shiftHours,
+        rain, snow: season === 'snow' || season === 'christmas', heat: season === 'heat', cat: this.cat === 'friend', hour: this.hour,
         buys: (...pids: ProductId[]) => c.basket.some((i) => pids.includes(i.pid)), shown: (id: DecorId) => this.decor.has(id),
       }
       const remarks = REMARKS.filter((r) => !this.used.has(r.line) && r.when(now)).map((r) => r.line)
-      return this.fresh(remarks.length && this.rng() < 0.65 ? remarks : c.type.hello)
+      return this.fresh(remarks.length && this.rng() < (c.type.banter ? 0.25 : 0.65) ? remarks : c.type.hello)
     }
     const list = REGULARS[c.regular].greetings
     return list[Math.min(this.scenes[c.regular], list.length - 1)]

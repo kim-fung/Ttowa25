@@ -14,6 +14,10 @@ Works with a keyboard and mouse, or on a phone or tablet. No download or account
 
 Ring people up, count change, check IDs, take parcels and keep the shelves full. Look after the ones who stay for ramyeon. A night takes about six minutes, and your progress is saved in your browser.
 
+![A crowd of customers: a street musician, a nurse, a trainee, a hiking auntie, a neighbour in pyjamas, a traveller, a student in a padded coat, a delivery rider and a small child](docs/people.jpg)
+
+The street fills up over your first few nights, with night nurses, delivery riders, neighbours in pyjamas and hikers who are up before the sun.
+
 | | |
 | --- | --- |
 | ![Scanning snacks at the till](docs/till.jpg) | ![A student asking for the hottest ramyeon](docs/library.jpg) |
