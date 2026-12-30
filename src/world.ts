@@ -7,14 +7,14 @@ import { Counter } from './counter'
 import { FRESH, PRODUCTS, WON, isNoodle, product, type DecorId, type Fixture, type Product, type ProductId } from './data'
 import { CAT_HOME, Decor } from './decor'
 import type { Action, Customer, Effect, Shift } from './game'
-import { BREAKER, BURNERS, CAT, CRATES, CUBBIES, CUBBY, DOOR, DROPOFF, PUDDLES, SEATS, SHELVES, SOLID } from './layout'
+import { BREAKER, BURNERS, CAT, CRATE, CRATES, CUBBIES, CUBBY, DOOR, DROPOFF, HOT_CASE, PUDDLES, SEATS, SHELVES, SOLID, crateSpot } from './layout'
 import { coloursOf, furOf, wallOf, type FloorId, type Look, type OutfitId } from './looks'
 import { floorPictures, makeMaterials, surfacesReady, type Materials } from './materials'
 import type { KeepsakeId } from './extras'
 import { BRAND, HANDHELD, canvasTexture, chooseBrand, environments, lottery, text } from './paint'
 import { Cast, type Motion, type Person } from './people'
 import { Stock } from './stock'
-import { CRATE, buildStore, carton, cartonFace, crateSpot } from './store'
+import { buildStore, carton, cartonFace } from './store'
 import { buildStreet, type Street, type Weather } from './street'
 
 const TAG_ROWS = Math.ceil(PRODUCTS.length / 2)
@@ -243,7 +243,7 @@ export class World {
     const material = new THREE.MeshStandardMaterial({ map: this.tagTexture, roughness: 0.42, envMap: this.m.env.inside })
     softenLamps(material)
     this.m.inside.print.userData.tags = material
-    const place: Record<Fixture, [y: number, dz: number, max: number]> = { cooler: [2.13, -0.044, 1.15], fridge: [2.14, -0.014, 0.6], library: [2.262, 0.03, 0.92], gondolaA: [1.61, -0.03, 1.02], gondolaB: [1.61, -0.03, 1.02], gondolaC: [1.61, -0.03, 1.02], aisle: [1.61, -0.03, 1.02], rack: [2.255, -0.02, 0.48], steamer: [1.5, 0.004, 0.34] }
+    const place: Record<Fixture, [y: number, dz: number, max: number]> = { cooler: [2.13, -0.044, 1.15], fridge: [2.14, -0.014, 0.6], library: [2.262, 0.03, 0.92], gondolaA: [1.61, -0.03, 1.02], gondolaB: [1.61, -0.03, 1.02], gondolaC: [1.61, -0.03, 1.02], aisle: [1.61, -0.03, 1.02], rack: [2.255, -0.02, 0.48], steamer: [1.5, 0.004, 0.34], hot: [1.272, 0.006, 0.34], hotLow: [1.014, 0.008, 0.34] }
     const b = new Builder()
     PRODUCTS.forEach((p: Product, i) => {
       const s = SHELVES[p.id as ProductId]
@@ -259,6 +259,11 @@ export class World {
         // Filled from behind the counter and emptied from in front, so it works from both sides
         b.add(material, '#fff', geo.clone(), 3.846, y, s.z, { ry: -s.turn })
         this.target({ t: 'shelf', pid: p.id as ProductId }, 0.44, 0.6, 0.42, 3.64, 1.26, s.z)
+        return
+      }
+      if (p.fixture === 'hot' || p.fixture === 'hotLow') {
+        b.add(material, '#fff', geo.clone(), s.x, y, HOT_CASE.z1 + dz + 0.004)
+        this.target({ t: 'shelf', pid: p.id as ProductId }, s.width - 0.01, p.fixture === 'hot' ? 0.34 : 0.26, 0.48, s.x, p.fixture === 'hot' ? 1.41 : 1.105, (HOT_CASE.z0 + HOT_CASE.z1) / 2)
         return
       }
       // A coloured back, so signs standing on a shelf still look finished from the next aisle
@@ -628,6 +633,7 @@ export class World {
 
   private motion(c: Customer, talking: boolean, g: Guest): Motion {
     const upright = !seated(c) && c.phase !== 'asleep' && c.phase !== 'lost'
+    if (c.stuck && c.held > 0.3) return 'idle'
     if (c.moving) return g.joy > 0 || (c.phase === 'leave' && c.mood >= 95) ? 'skip' : 'walk'
     if (upright && g.joy > 0) return 'cheer'
     if (upright && g.wave > 0) return 'wave'
@@ -665,7 +671,7 @@ export class World {
       g.stayed ||= sitting
       // Anyone busy with something stays where it is
       const settled = sitting || c.phase === 'asleep' || c.phase === 'lost' || s.talk?.id === c.id || (c.phase === 'cook' && !c.moving)
-      stepAside(g.aside, c, player, this.way, settled ? 0 : c.moving ? 0.25 : 0.42, dt)
+      stepAside(g.aside, c, player, this.way, settled ? 0 : c.moving ? 0.25 : 0.42, dt, s.customers.filter((o) => o !== c).map((o) => { const a = this.guests.get(o.id)?.aside; return { x: o.x + (a?.x ?? 0), z: o.z + (a?.z ?? 0) } }))
       const [px, pz] = [c.x + g.aside.x, c.z + g.aside.z]
       person.group.position.set(px, 0, pz)
       // Nobody wants to see the inside of a head

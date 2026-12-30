@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { BOOK_REWARDS, BORN_BY, CASH_KEYS, CUSTOMERS, DECOR, FLAVOURS, FRESH, LOCKED, NIGHT_OWLS, PRODUCTS, RULES, UPGRADES, WISHES, areaOf, named, type ProductId } from './data'
 import { KEEPSAKES, REMARKS, forecast, keepsakes } from './extras'
 import { Shift, pieces, type Customer, type ShiftOptions } from './game'
-import { ASK_SPOT, BASKETS, TASTE_SPOT, BREAKER, BURNERS, CAT, COOK_WAIT, CRATES, CUBBIES, CUBBY, DROPOFF, PLAYER_START, PUDDLES, QUEUE, SEATS, SEAT_WAIT, SHELVES, SOLID, STATION, STREET, blocked, findPath } from './layout'
+import { ASK_SPOT, BASKETS, COUNTER, CRATE, HOT_CASE, TASTE_SPOT, BREAKER, BURNERS, CAT, COOK_WAIT, CRATES, CUBBIES, CUBBY, DROPOFF, NEAR, PLAYER_START, PUDDLES, QUEUE, RACK, SEATS, SEAT_WAIT, SHELVES, SOLID, STATION, STREET, blocked, crateSpot, findPath } from './layout'
 import { afterShift, arrange, buy, ending, lookCost, newSave, owns, parseSave, perks, rename, wear } from './save'
 import { OPTIONS, PARTS, SETS, cleanName, lookNews } from './looks'
 import { CHAPTER_ONE, NIGHTS, REGULARS, SEASONS, TUTORIAL, type Night, type RegularId } from './story'
@@ -151,6 +151,16 @@ describe('shelves', () => {
     for (const [i, a] of at.entries()) for (const b of at.slice(i + 1)) if (a.fixture === b.fixture) expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan((a.width + b.width) / 2 - 0.01)
   })
 
+  it('leave every product its own box in the storeroom', () => {
+    const at = PRODUCTS.map((_, i) => crateSpot(i))
+    for (const [i, a] of at.entries()) {
+      expect(a.x - CRATE / 2).toBeGreaterThan(RACK.x0 - 0.01)
+      expect(a.x + CRATE / 2).toBeLessThan(RACK.x1 + 0.01)
+      expect(a.y).toBeGreaterThan(0)
+      for (const b of at.slice(i + 1)) expect(Math.abs(a.x - b.x) > CRATE - 0.01 || Math.abs(a.y - b.y) > 0.5).toBe(true)
+    }
+  })
+
   it('are solid behind the goods, so nothing can be used through them', () => {
     for (const p of PRODUCTS) {
       const s = SHELVES[p.id]
@@ -159,6 +169,90 @@ describe('shelves', () => {
       const far = s.z - Math.cos(s.turn) * 0.7
       expect(SOLID.some((r) => s.x > r.x0 && s.x < r.x1 && r.z0 > Math.min(s.z, far) && r.z1 < Math.max(s.z, far)), p.id).toBe(true)
     }
+  })
+})
+
+describe('personal space', () => {
+  /** Runs a night and returns how close anyone came, and the longest anyone went without getting anywhere. */
+  const crowd = (night: number, serve: number) => {
+    const s = make(night * 7 + 1, { night, plan: undefined, cat: true })
+    let [closest, longest, next] = [9, 0, 0]
+    const since = new Map<number, { x: number; z: number; t: number }>()
+    for (let t = 0; t < 440 && !s.over; t += 0.05) {
+      s.update(0.05)
+      if (s.time > next && s.atTill) {
+        next = s.time + serve
+        s.perform({ t: 'parcel' })
+        scanAll(s)
+        if (s.idCheck) s.answerId(false)
+        s.perform({ t: 'card' })
+        if (s.atTill?.pay === 'cash') for (const n of CASH_KEYS) while (s.atTill && s.changeDue - s.tray.reduce((a, b) => a + b, 0) >= n) s.addChange(n)
+      }
+      s.customers.forEach((a, i) => {
+        for (const b of s.customers.slice(i + 1)) closest = Math.min(closest, Math.hypot(a.x - b.x, a.z - b.z))
+        const last = since.get(a.id)
+        if (!a.moving || !last || Math.hypot(a.x - last.x, a.z - last.z) > 0.7) since.set(a.id, { x: a.x, z: a.z, t })
+        else longest = Math.max(longest, t - last.t)
+      })
+    }
+    return { closest, longest, most: since.size }
+  }
+
+  it('is kept all night, however busy it gets', () => {
+    for (const night of [2, 3, 5, 9, 14]) for (const serve of [4, 22, Infinity]) {
+      const { closest, longest, most } = crowd(night, serve)
+      expect(most).toBeGreaterThan(12)
+      expect(closest, `night ${night}, a sale every ${serve} s`).toBeGreaterThan(NEAR - 0.001)
+      expect(longest, `night ${night}, a sale every ${serve} s`).toBeLessThan(30)
+    }
+  })
+
+  it('leaves room between everyone in line, and a way past them', () => {
+    for (const [i, a] of QUEUE.entries()) for (const b of QUEUE.slice(i + 1)) expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(0.72)
+    // From the door to the back of the store, and across to the fridge, with every place taken
+    for (const [from, to] of [[STREET[0], SHELVES.milk.stand], [SHELVES.milk.stand, SHELVES.beer.stand], [SHELVES.beer.stand, STREET[1]]]) expect(findPath(from, to, QUEUE)).not.toBeNull()
+  })
+
+  it('puts a friend in line behind whoever they came with', () => {
+    const s = make(92)
+    s['spawnIn'] = Infinity
+    const [a, b] = s.spawnPair()
+    Object.assign(a, { plan: ['milk'], where: null, wish: null })
+    run(s, 60, () => s.atTill === a && !b.moving)
+    expect([a.dest, b.dest]).toEqual([QUEUE[0], QUEUE[1]])
+  })
+})
+
+describe('the hot case', () => {
+  const hot = PRODUCTS.filter((p) => p.fixture === 'hot' || p.fixture === 'hotLow').map((p) => p.id)
+
+  it('sells four kinds of hot food from the first night, clear of the queue and the goods being scanned', () => {
+    expect(hot).toEqual(['chicken', 'skewer', 'gangjeong', 'corndog'])
+    expect(HOT_CASE.x0).toBeGreaterThan(COUNTER.x0)
+    expect(HOT_CASE.x1).toBeLessThan(COUNTER.x1)
+    expect(HOT_CASE.z1).toBeLessThan(0.8)
+    const s = make(90)
+    for (const pid of hot) {
+      expect(s.stock[pid]).toBe(RULES.startStock)
+      expect([...CUSTOMERS, ...NIGHT_OWLS].filter((c) => c.likes.includes(pid)).length).toBeGreaterThan(1)
+      for (const q of QUEUE) expect(Math.hypot(q.x - SHELVES[pid].stand.x, q.z - SHELVES[pid].stand.z)).toBeGreaterThan(0.8)
+      expect(areaOf(pid)).toBe('hot')
+    }
+  })
+
+  it('can be bought, sold and filled up again', () => {
+    const s = make(91)
+    const c = customerAtTill(s, hot)
+    expect(c.basket.map((i) => i.pid).sort()).toEqual([...hot].sort())
+    expect(s.stock.chicken).toBeLessThan(RULES.startStock)
+    scanAll(s)
+    s.perform({ t: 'card' })
+    expect(c.served).toBe(true)
+    expect(s.stats.revenue).toBeGreaterThanOrEqual(2500 + 2300 + 2900 + 2000)
+    const left = s.stock.chicken
+    s.perform({ t: 'crate', pid: 'chicken' })
+    s.perform({ t: 'shelf', pid: 'chicken' })
+    expect(s.stock.chicken).toBe(left + 1)
   })
 })
 

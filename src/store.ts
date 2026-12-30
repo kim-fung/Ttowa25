@@ -2,8 +2,8 @@ import * as THREE from 'three'
 import { Builder } from './build'
 import { BORN_BY, FLAVOURS, PRODUCTS, RULES, TASTES, type Product } from './data'
 import {
-  BASKETS, BINS, BREAKER, BURNERS, COOLER, COUNTER, CUBBIES, CUBBY, CUP_TABLE, DOOR, DROPOFF, ENDS, FREEZER, FRIDGE, GONDOLA_A, GONDOLA_B, GONDOLA_C, LIBRARY, RACK, SEATS, STATION, WALLS,
-  WALL_RACK, WATER_STACK, WINDOW_BAR,
+  BASKETS, BINS, BREAKER, BURNERS, COOLER, COUNTER, CRATE, CRATE_TIERS, CUBBIES, CUBBY, CUP_TABLE, DOOR, DROPOFF, ENDS, FREEZER, FRIDGE, GONDOLA_A, GONDOLA_B, GONDOLA_C, HOT_CASE, LIBRARY, RACK, SEATS, STATION, WALLS,
+  WALL_RACK, WATER_STACK, WINDOW_BAR, crateSpot,
 } from './layout'
 import { CEILING, type Materials } from './materials'
 import { BRAND, PEN, lottery, shade, text, type Draw } from './paint'
@@ -395,10 +395,27 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
     b.round(matte, ['#6b2430', '#f0b64a', '#2f7d4a', '#d9727a'][i], 0.13, 0.075, 0.17, 3.3, 1.01, 2.02 + i * 0.19, 0.006)
     for (let k = 0; k < 5; k++) b.round(gloss, ['#8a3a2a', '#ffe08a', '#b7dba0', '#f7c3c8'][i], 0.1, 0.05, 0.022, 3.3, 1.06, 1.96 + i * 0.19 + k * 0.03, 0.005, { rx: 0.12 })
   }
-  b.round(steel, '#c9ced3', 0.34, 0.05, 0.34, 3.58, 1, 0.06, 0.012)
-  b.box(steel, '#e3e6e8', 0.3, 0.008, 0.3, 3.58, 1.03, 0.06)
-  b.box(glow, '#9fe0c4', 0.004, 0.022, 0.08, 3.752, 1, 0.06)
-  b.round(gloss, '#e4788e', 0.11, 0.14, 0.11, 3.36, 1.045, -0.24, 0.02)
+  b.round(steel, '#c9ced3', 0.34, 0.05, 0.34, 5.77, 0.985, 2.6, 0.012)
+  b.box(steel, '#e3e6e8', 0.3, 0.008, 0.3, 5.77, 1.015, 2.6)
+  b.box(glow, '#9fe0c4', 0.004, 0.022, 0.08, 5.598, 0.985, 2.6)
+  b.round(gloss, '#e4788e', 0.11, 0.14, 0.11, 3.34, 1.045, 0.24, 0.02)
+  // Warm case for fried chicken, filled from behind the counter and emptied from the aisles
+  const [hx, hz] = [(HOT_CASE.x0 + HOT_CASE.x1) / 2, (HOT_CASE.z0 + HOT_CASE.z1) / 2]
+  b.round(steel, '#d9dcde', 0.77, 0.08, 0.45, hx, 1.012, hz, 0.012)
+  b.box(steel, '#b9bec2', 0.74, 0.008, 0.41, hx, 1.3, hz)
+  b.box(steel, '#c8ccd0', 0.006, 0.44, 0.4, hx, 1.275, hz)
+  for (const x of [HOT_CASE.x0 + 0.01, HOT_CASE.x1 - 0.01]) for (const z of [HOT_CASE.z0 + 0.01, HOT_CASE.z1 - 0.01]) b.box(steel, '#a6abb0', 0.014, 0.46, 0.014, x, 1.275, z)
+  for (const y of [1.294, 1.498]) b.box(glow, '#ffd08a', 0.7, 0.005, 0.05, hx, y, hz)
+  b.round(gloss, '@main', 0.78, 0.085, 0.46, hx, 1.543, hz, 0.015)
+  for (const side of [-1, 1]) sign(lit, 0.72, 0.07, 640, (g, w, h) => {
+    g.fillStyle = BRAND.main
+    g.fillRect(0, 0, w, h)
+    text(g, '갓 튀긴 치킨', w * 0.04, h * 0.54, h * 0.72, '#fff', { align: 'left', max: w * 0.5 })
+    text(g, 'Hot chicken', w * 0.96, h * 0.55, h * 0.56, '#ffe45c', { align: 'right', max: w * 0.4 })
+  }, hx, 1.543, hz + side * 0.232, side < 0 ? Math.PI : 0)
+  const warm = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.45, 0.43), m.glassIn)
+  warm.position.set(hx, 1.275, hz)
+  scene.add(warm)
   // Steamer for filled buns, which are stocked and sold like everything else
   b.round(steel, '#d9dcde', 0.4, 0.08, 0.36, 3.64, 1.01, 4.05, 0.02)
   b.round(gloss, '@main', 0.4, 0.07, 0.36, 3.64, 1.5, 4.05, 0.02)
@@ -674,19 +691,8 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
   b.flush(scene, true)
 }
 
-/** Width given to each box in the storeroom. */
-export const CRATE = 0.75
-const CRATE_TIERS = [0.1, 0.655, 1.21, 1.765]
-
-export const crateSpot = (i: number) => {
-  // The first products sit where they are easiest to see
-  const row = [2, 1, 3, 0][Math.floor(i / 7)]
-  const n = i % 7
-  return { x: (RACK.x0 + RACK.x1) / 2 + (n - 3) * CRATE, y: CRATE_TIERS[row] + 0.251, z: -7.66 }
-}
-
 /** One product's box on the storeroom rack. */
 export function carton(b: Builder, m: Materials, p: Product, at: { x: number; y: number; z: number }) {
-  b.round(m.inside.matte, '#c39a6b', 0.7, 0.5, 0.52, at.x, at.y, at.z, 0.008, { shade: (_x, y) => 0.78 + 0.22 * (y / 0.5 + 0.5) })
-  b.add(m.inside.paper, '#fff', m.inside.notes.sign(0.69, 0.49, 256, cartonFace(p)), at.x, at.y, at.z + 0.262)
+  b.round(m.inside.matte, '#c39a6b', CRATE - 0.05, 0.5, 0.52, at.x, at.y, at.z, 0.008, { shade: (_x, y) => 0.78 + 0.22 * (y / 0.5 + 0.5) })
+  b.add(m.inside.paper, '#fff', m.inside.notes.sign(CRATE - 0.06, 0.49, 256, cartonFace(p)), at.x, at.y, at.z + 0.262)
 }

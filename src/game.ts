@@ -4,7 +4,7 @@ import {
 } from './data'
 import { KEEPSAKES, REMARKS, requestFor, type KeepsakeId, type Request, type RequestId } from './extras'
 import {
-  ASK_SPOT, TASTE_SPOT, BASE_SEATS, BURNERS, COOK_WAIT, CRATES, PUDDLES, QUEUE, SEATS, SEAT_PAIRS, SEAT_WAIT, SHELVES, STREET, beside, findPath, type Point, type Spot,
+  ASK_SPOT, TASTE_SPOT, BASE_SEATS, BURNERS, COOK_WAIT, CRATES, PUDDLES, BROWSE, BRUSH, NEAR, OPEN, QUEUE, SEATS, SEAT_PAIRS, SEAT_WAIT, SHELVES, STREET, beside, blocked, clear, findPath, placeNear, type Point, type Spot,
 } from './layout'
 import { LOST, REGULARS, REGULAR_BANTER, SEASONS, TUTORIAL, nightPlan, perRegular, type EventId, type Night, type RegularId, type Scene, type StepId } from './story'
 import { TIPS, pickTip, type Shown, type TipId } from './tips'
@@ -29,6 +29,17 @@ export interface Customer {
   moving: boolean
   path: Point[]
   dest: Spot | null
+  /** Where they meant to go. `dest` is beside it when someone is already there. */
+  goal: Spot | null
+  /** How long someone has been in their way, and when they next look for a way round. */
+  held: number
+  retry: number
+  /** Standing still until someone moves. */
+  stuck: boolean
+  /** Just stepped off their path to get round someone. */
+  aside: boolean
+  /** Where they were when they were first held up. */
+  since: Point
   phase: Phase
   timer: number
   mood: number
@@ -127,7 +138,7 @@ export interface ShiftOptions {
 }
 
 const COOKED: ProductId[] = ['ramyeon', 'cup']
-const EAT_IN: ProductId[] = ['dosirak', 'kimbap', 'sandwich', 'bread', 'steamed']
+const EAT_IN: ProductId[] = ['dosirak', 'kimbap', 'sandwich', 'bread', 'steamed', 'chicken', 'skewer', 'gangjeong', 'corndog']
 const PROMO_POOL: ProductId[] = ['coffee', 'milk', 'choco', 'chips', 'tea', 'jelly', 'corn', 'bread', 'potato', 'vitamin']
 
 /** How many notes and coins it takes to make an amount. */
@@ -871,13 +882,14 @@ export class Shift {
   }
 
   spawn(o: { type?: CustomerType; plan?: ProductId[]; model?: Model; regular?: RegularId; pay?: 'card' | 'cash'; parcel?: boolean } = {}): Customer {
-    const from = this.pick(STREET)
+    const street = this.pick(STREET)
+    const from = placeNear(street, this.customers) ?? street
     const type = o.type ?? this.passerBy()
     const social = this.night > 1 && !o.plan && !o.regular && !o.parcel
     const parcel = o.parcel ?? (!o.plan && this.plan.parcels && this.rng() < 0.14)
     const c: Customer = {
       id: this.nextId++, type, model: o.model ?? this.pick(type.models), regular: o.regular ?? null, look: Math.floor(this.rng() * 1000),
-      x: from.x, z: from.z, heading: Math.PI, moving: false, path: [], dest: null,
+      x: from.x, z: from.z, heading: Math.PI, moving: false, path: [], dest: null, goal: null, held: 0, retry: 0, stuck: false, aside: false, since: { x: from.x, z: from.z },
       phase: 'shop', timer: 0, mood: this.startMood,
       plan: o.plan ? [...o.plan] : parcel ? [] : this.makePlan(type), basket: [], parcel: parcel ? 'waiting' : 'none',
       pay: o.pay ?? (this.rng() < type.cashChance ? 'cash' : 'card'), tender: 0,
@@ -911,7 +923,7 @@ export class Shift {
     const b = this.spawn({ type, plan: [], model: others.length ? this.pick(others) : undefined })
     // The next colour along, so friends never look like twins
     if (b.model === a.model) b.look = a.look + 7
-    Object.assign(b, { phase: 'follow', leader: a.id, friend: a.id, x: a.x, z: a.z + 0.5 })
+    Object.assign(b, { phase: 'follow', leader: a.id, friend: a.id, ...placeNear({ x: a.x, z: a.z, face: 0 }, this.customers.filter((c) => c !== b)) })
     a.friend = b.id
     return [a, b]
   }
@@ -1023,12 +1035,10 @@ export class Shift {
 
   private stepCustomer(c: Customer, dt: number) {
     if (c.speechTime > 0 && (c.speechTime -= dt) <= 0) c.speech = null
-    // Friends hang back a step rather than walking inside each other
-    const l = c.leader ? this.find(c.leader) : undefined
-    const crowding = !!l?.moving && Math.hypot(l.x - c.x, l.z - c.z) < 0.62
-    const arrived = this.walk(c, crowding ? 0 : dt)
+    const arrived = this.walk(c, dt)
     if (!c.entered && c.z < 4) this.enter(c)
-    if (['queue', 'till', 'cook', 'seat'].includes(c.phase) && !this.tutorial && this.idCheck !== c.id) {
+    // Getting past other people takes a while, so patience only runs down for someone standing and waiting
+    if (['queue', 'till', 'cook', 'seat'].includes(c.phase) && !c.moving && !this.tutorial && this.idCheck !== c.id) {
       let rate = c.phase === 'till' ? 0.35 : 0.9
       if (!this.power) rate *= 1.3
       if (this.upgrades.has('speaker')) rate *= 0.8
@@ -1038,9 +1048,9 @@ export class Shift {
       if (c.mood <= 0) return this.walkOut(c)
     }
     if (c.phase === 'queue') {
-      const slot = this.queue.indexOf(c.id)
-      const spot = QUEUE[Math.min(slot, QUEUE.length - 1)]
-      if (c.dest !== spot) this.go(c, spot)
+      const slot = this.line.indexOf(c.id)
+      const spot = QUEUE[slot] ?? BROWSE
+      if (c.goal !== spot) this.go(c, spot)
       else if (arrived && slot === 0) {
         c.phase = 'till'
         this.tray = []
@@ -1156,7 +1166,7 @@ export class Shift {
           c.timer = this.cookSeconds
           this.go(c, BURNERS[i])
         } else {
-          if (c.dest !== COOK_WAIT) this.go(c, COOK_WAIT)
+          if (c.goal !== COOK_WAIT) this.go(c, COOK_WAIT)
           if (!c.speech) this.say(c, !this.power ? tx('Did the lights just go?', '방금 불 나갔어요?') : this.water === 0 ? tx('The cooker has no water…', '조리기에 물이 없네…') : tx('Waiting for a clean burner.', '지금 쓸 수 있는 화구가 없네요.'), 5)
         }
         break
@@ -1181,7 +1191,7 @@ export class Shift {
           c.timer = RULES.eatSeconds + (c.regular ? 25 : 0)
           this.go(c, SEATS[c.seat])
         } else {
-          if (c.dest !== SEAT_WAIT) this.go(c, SEAT_WAIT)
+          if (c.goal !== SEAT_WAIT) this.go(c, SEAT_WAIT)
           if (!c.speech) this.say(c, tx('Nowhere clean to sit…', '앉을 만한 자리가 없네…'), 5)
         }
         break
@@ -1221,6 +1231,11 @@ export class Shift {
       this.seats[seat].user = c.id
       c.seat = seat
       this.go(c, SEATS[seat])
+    } else if (this.queue.includes(l.id)) {
+      // Friends take the next place in line, instead of a place of their own beside it
+      const spot = QUEUE[this.line.indexOf(c.id)] ?? BROWSE
+      c.anchor = null
+      if (c.goal !== spot) this.go(c, spot)
     } else if (l.dest && c.anchor !== l.dest) {
       c.anchor = l.dest
       this.go(c, beside(l.dest))
@@ -1358,20 +1373,58 @@ export class Shift {
     this.go(c, to)
   }
 
-  private go(c: Customer, dest: Spot) {
-    c.dest = dest
-    c.path = findPath(c, dest) ?? [dest]
+  /** Everyone in line, with friends behind whoever they came with. */
+  private get line(): number[] {
+    return this.queue.flatMap((id) => {
+      const friend = this.customers.find((c) => c.leader === id && c.phase === 'follow' && c.seat < 0)
+      return friend ? [id, friend.id] : [id]
+    })
+  }
+
+  /** Where everyone else is standing or going to stand. */
+  private taken(c: Customer | null): Point[] {
+    return this.customers.flatMap((o) => (o === c || !o.dest || o.phase === 'leave' ? [] : [o.dest]))
+  }
+
+  private go(c: Customer, goal: Spot) {
+    c.goal = goal
+    const own = [...QUEUE, ...SEATS, ...BURNERS, ...STREET].includes(goal)
+    // People looking around leave enough room to be walked past
+    const taken = own ? [] : [...this.taken(c), ...QUEUE, ...SEATS, ...BURNERS]
+    c.dest = own ? goal : (goal === BROWSE && placeNear(goal, taken, 1.35)) || placeNear(goal, taken) || goal
+    this.route(c)
+  }
+
+  private route(c: Customer) {
+    c.path = findPath(c, c.dest!, [], this.customers.filter((o) => o !== c && !o.moving)) ?? [c.dest!]
     c.moving = true
+    c.held = c.retry = 0
+    c.since = { x: c.x, z: c.z }
   }
 
   private walk(c: Customer, dt: number): boolean {
     let left = c.type.speed * dt
     c.moving = c.path.length > 0
+    c.stuck = false
+    if (c.phase === 'leave' && c.dest && Math.hypot(c.dest.x - c.x, c.dest.z - c.z) < 0.8) { c.path = []; return true }
     while (c.path.length && left > 0) {
       const p = c.path[0]
       const dx = p.x - c.x
       const dz = p.z - c.z
       const d = Math.hypot(dx, dz)
+      const step = Math.min(d, left)
+      if (d > 0.001 && this.inWay(c, c.x + (dx / d) * step, c.z + (dz / d) * step)) { this.wait(c, Math.atan2(dx, dz), step, dt); return false }
+      if (c.aside) {
+        c.aside = false
+        // Stepping round someone can leave a shelf between them and where they were going
+        if (!clear(c, p, [], BRUSH)) c.path = findPath(c, c.dest!, [], this.customers.filter((o) => o !== c && !o.moving)) ?? [c.dest!]
+        if (c.path[0] !== p) return false
+      }
+      // Shuffling back and forth on the spot doesn't count as getting past
+      if (c.held && Math.hypot(c.x - c.since.x, c.z - c.since.z) > 0.7) {
+        c.held = c.retry = 0
+        c.since = { x: c.x, z: c.z }
+      }
       if (d > 0.001) c.heading = Math.atan2(dx, dz)
       if (d <= left) { c.x = p.x; c.z = p.z; left -= d; c.path.shift() } else {
         c.x += (dx / d) * left
@@ -1382,6 +1435,75 @@ export class Shift {
     if (c.path.length) return false
     if (c.dest) c.heading = c.dest.face
     return true
+  }
+
+  /** Whether stepping there would put someone inside another person. Moving apart is always fine. */
+  private inWay(c: Customer, x: number, z: number): boolean {
+    return this.customers.some((o) => {
+      if (o === c || o.phase === 'gone') return false
+      const d = Math.hypot(o.x - x, o.z - z)
+      return d < NEAR && d < Math.hypot(o.x - c.x, o.z - c.z)
+    })
+  }
+
+  /** Steps to the right of whoever is in the way, as everyone else does, and looks for another way round if that is no use. */
+  private wait(c: Customer, way: number, step: number, dt: number) {
+    if (!c.held) c.since = { x: c.x, z: c.z }
+    c.held += dt
+    c.stuck = true
+    // Straight along the shelves first, which gets two people past each other in an aisle.
+    // The left only after a moment, and backwards only when completely stuck.
+    const [side, ahead] = [Math.sign(Math.sin(way)) * (Math.PI / 2), Math.cos(way) < 0 ? Math.PI : 0]
+    const along = Math.abs(Math.sin(way)) > Math.abs(Math.cos(way)) ? [side, ahead] : [ahead, side]
+    for (const heading of [...along, ...[-0.6, -1.1, -1.6, ...(c.held > 0.8 ? [0.6, 1.1, 1.6] : []), ...(c.held > 2.5 ? [-2.3, 2.3, 3.1] : [])].map((turn) => way + turn)]) {
+      const [x, z] = [c.x + Math.sin(heading) * step, c.z + Math.cos(heading) * step]
+      if (blocked(x, z, 0.2) || this.inWay(c, x, z)) continue
+      Object.assign(c, { x, z, heading, stuck: false, aside: true })
+      break
+    }
+    if (c.held < c.retry + 0.25) return
+    // Not everyone tries again at the same moment, or two people would keep stepping the same way
+    c.retry = c.held + 0.3 + (c.id % 5) * 0.12
+    // Anywhere will do for someone who is only going to wait
+    if (c.held > 2 && (this.waiting(c) || c.phase === 'lost' || c.phase === 'found')) {
+      c.dest = { x: c.x, z: c.z, face: c.heading }
+      c.path = []
+      return
+    }
+    const others = this.customers.filter((o) => o !== c)
+    // Whoever is close by is in the way now. Anyone further off will have moved on by the time it matters.
+    const near = others.filter((o) => Math.hypot(o.x - c.x, o.z - c.z) < 1.8)
+    const path = findPath(c, c.dest!, near, others.filter((o) => !o.moving && !near.includes(o)))
+    if (path) c.path = path
+    if (c.held > 1.2) this.makeWay(c)
+    if (c.held > (path ? 6 : 3)) {
+      // Someone has to back out of a jam before anybody can get through it
+      const back = OPEN.filter((p) => Math.hypot(p.x - c.x, p.z - c.z) > 0.9).sort((p, q) => Math.hypot(p.x - c.x, p.z - c.z) - Math.hypot(q.x - c.x, q.z - c.z))
+      for (const p of back) {
+        const out = findPath(c, p, others)
+        if (!out) continue
+        c.path = [...out, ...(findPath(p, c.dest!) ?? [c.dest!])]
+        break
+      }
+    }
+  }
+
+  /** Whether someone is just passing the time, so it doesn't matter where they do it. */
+  private waiting(c: Customer) {
+    return c.goal === COOK_WAIT || c.goal === SEAT_WAIT || c.goal === BROWSE || (c.phase === 'follow' && c.seat < 0 && !QUEUE.includes(c.goal!))
+  }
+
+  /** Anyone who is only waiting around moves out of the way of someone who can't get past. */
+  private makeWay(c: Customer) {
+    const keep = [...QUEUE, ...SEATS, ...BURNERS]
+    for (const o of this.customers) {
+      // A step to the side is still close enough to reach a shelf, or to talk
+      if (o === c || o.moving || !(this.waiting(o) || ['pick', 'ask', 'where', 'lost'].includes(o.phase)) || Math.hypot(o.x - c.x, o.z - c.z) > 1.3) continue
+      const spot = placeNear({ x: o.x, z: o.z, face: o.heading }, [...this.taken(o), ...keep, c, c.dest!, ...c.path], 0.8)
+      if (!spot) continue
+      o.dest = spot
+      this.route(o)
+    }
   }
 
   /** Whether someone leaves a mess. Always, while a tidying favour still needs one. */

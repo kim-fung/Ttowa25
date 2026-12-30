@@ -2,8 +2,8 @@
 export interface Text { en: string; ko: string }
 export const tx = (en: string, ko: string): Text => ({ en, ko })
 
-export type Pack = 'onigiri' | 'tray' | 'wedge' | 'milk' | 'can' | 'tallcan' | 'pet' | 'soju' | 'pouch' | 'cup' | 'carton' | 'bun' | 'flat' | 'steamed'
-export type Fixture = 'cooler' | 'fridge' | 'library' | 'gondolaA' | 'gondolaB' | 'gondolaC' | 'aisle' | 'rack' | 'steamer'
+export type Pack = 'onigiri' | 'tray' | 'wedge' | 'milk' | 'can' | 'tallcan' | 'pet' | 'soju' | 'pouch' | 'cup' | 'carton' | 'bun' | 'flat' | 'steamed' | 'bucket' | 'bites' | 'skewer' | 'corndog'
+export type Fixture = 'cooler' | 'fridge' | 'library' | 'gondolaA' | 'gondolaB' | 'gondolaC' | 'aisle' | 'rack' | 'steamer' | 'hot' | 'hotLow'
 export type Art = 'noodles' | 'chips' | 'corn' | 'gummy' | 'seaweed' | 'bread' | 'cake' | 'coffee' | 'barley' | 'hops' | 'citrus' | 'root' | 'candy' | 'none'
 
 /** Variants only change the packaging. Rules, price and stock are per product. */
@@ -71,6 +71,14 @@ export const PRODUCTS = [
     variants: [v('밤고양이', 'Night cats', '#2f3f86', '#ffe45c'), v('라면친구들', 'Noodle pals', '#e4788e', '#fffbe6')] },
   { id: 'steamed', name: 'Steamed bun', ko: '찐빵', price: 1300, pack: 'steamed', art: 'none', fixture: 'steamer',
     variants: [v('단팥찐빵', 'Red bean', '#fbf6ea', '#6b2430'), v('야채찐빵', 'Vegetable', '#f0ecd2', '#5f8f3a'), v('피자찐빵', 'Pizza', '#f6d2a8', '#c8482a')] },
+  { id: 'chicken', name: 'Fried chicken', ko: '치킨', price: 2500, pack: 'bucket', art: 'none', fixture: 'hot',
+    variants: [v('후라이드', 'Crispy', '#c8322b', '#fff6e0'), v('양념치킨', 'Spicy glazed', '#f0b429', '#7d1a12')] },
+  { id: 'skewer', name: 'Chicken skewer', ko: '닭꼬치', price: 2300, pack: 'skewer', art: 'none', fixture: 'hot',
+    variants: [v('소금구이', 'Salted', '#2f6b52', '#fff3d0'), v('매운양념', 'Hot sauce', '#a3201a', '#ffd75a')] },
+  { id: 'gangjeong', name: 'Sweet chicken bites', ko: '닭강정', price: 2900, pack: 'bites', art: 'none', fixture: 'hotLow',
+    variants: [v('달콤강정', 'Sweet', '#e2532f', '#fff3d6'), v('간장마늘', 'Soy garlic', '#33363f', '#f3cf7a')] },
+  { id: 'corndog', name: 'Corn dog', ko: '핫도그', price: 2000, pack: 'corndog', art: 'none', fixture: 'hotLow',
+    variants: [v('모짜핫도그', 'Mozzarella', '#f2c230', '#8f1d18'), v('감자핫도그', 'Potato', '#2f6fb3', '#fff6d8')] },
   { id: 'vitamin', name: 'Vitamin C', ko: '비타민C', price: 2000, pack: 'carton', art: 'citrus', fixture: 'rack',
     variants: [v('비타민C', 'Vitamin C', '#f3a51f', '#ffffff')] },
   { id: 'ginseng', name: 'Red ginseng', ko: '홍삼스틱', price: 3500, pack: 'carton', art: 'root', fixture: 'rack',
@@ -193,7 +201,7 @@ export interface CustomerType {
 export const CUSTOMERS: CustomerType[] = [
   {
     id: 'office', label: tx('Office worker', '직장인'), models: ['suit', 'blazer'], speed: 1.2, patience: 1.1, young: false,
-    likes: ['ramyeon', 'ramyeon', 'tea', 'choco', 'dosirak', 'milk', 'beer', 'soju', 'coffee', 'yakgwa', 'warmer', 'steamed', 'ginseng', 'vitamin', 'mint'], staysChance: 0.7, cashChance: 0.14,
+    likes: ['ramyeon', 'ramyeon', 'tea', 'choco', 'dosirak', 'milk', 'beer', 'soju', 'coffee', 'yakgwa', 'warmer', 'steamed', 'ginseng', 'vitamin', 'mint', 'chicken', 'chicken', 'skewer'], staysChance: 0.7, cashChance: 0.14,
     hello: [tx('Team dinner. Third round. I escaped.', '회식 3차에서 도망 나왔어요.'), tx('Do I look sober? Be honest.', '저 멀쩡해 보여요? 솔직하게요.'), tx('Just these, please.', '이것만 주세요.')],
     chat: [
       tx('My boss sang four songs. Four. Nobody asked.', '부장님이 네 곡이나 부르셨어요. 아무도 안 시켰는데.'),
@@ -203,7 +211,7 @@ export const CUSTOMERS: CustomerType[] = [
   },
   {
     id: 'neighbour', label: tx('Neighbour', '동네 주민'), models: ['knit', 'dress'], speed: 1.15, patience: 1, young: true,
-    likes: ['sandwich', 'milk', 'bread', 'seaweed', 'tea', 'cup', 'cup', 'jelly', 'beer', 'sweet', 'warmer', 'yakgwa', 'steamed', 'berry', 'pumpkin', 'ginseng', 'onion'], staysChance: 0.45, cashChance: 0.24,
+    likes: ['sandwich', 'milk', 'bread', 'seaweed', 'tea', 'cup', 'cup', 'jelly', 'beer', 'sweet', 'warmer', 'yakgwa', 'steamed', 'berry', 'pumpkin', 'ginseng', 'onion', 'chicken', 'gangjeong'], staysChance: 0.45, cashChance: 0.24,
     hello: [tx("Couldn't sleep. Is it always this bright in here?", '잠이 안 와서요. 여긴 항상 이렇게 밝아요?'), tx('Oh good, you are open.', '다행이다, 열려 있네요.')],
     chat: [
       tx('My upstairs neighbour is learning the drums. At midnight.', '윗집이 드럼을 배우나 봐요. 자정에요.'),
@@ -213,7 +221,7 @@ export const CUSTOMERS: CustomerType[] = [
   },
   {
     id: 'student', label: tx('Student', '대학생'), models: ['tee'], speed: 1.45, patience: 0.95, young: true,
-    likes: ['cup', 'ramyeon', 'ramyeon', 'cup', 'kimbap', 'chips', 'corn', 'beer', 'soju', 'coffee', 'figure', 'sweet', 'potato', 'onion', 'vitamin', 'berry', 'steamed'], staysChance: 0.8, cashChance: 0.16,
+    likes: ['cup', 'ramyeon', 'ramyeon', 'cup', 'kimbap', 'chips', 'corn', 'beer', 'soju', 'coffee', 'figure', 'sweet', 'potato', 'onion', 'vitamin', 'berry', 'steamed', 'chicken', 'corndog', 'corndog'], staysChance: 0.8, cashChance: 0.16,
     hello: [tx('Hi… is it still today?', '안녕하세요… 아직 오늘 맞죠?'), tx('Group project. Send help.', '조별 과제예요. 살려 주세요.')],
     chat: [
       tx("I've been reading the same page since nine.", '아홉 시부터 같은 페이지만 보고 있어요.'),
@@ -227,7 +235,7 @@ export const CUSTOMERS: CustomerType[] = [
 export const NIGHT_OWLS: CustomerType[] = [
   {
     id: 'pyjama', label: tx('Neighbour in pyjamas', '잠옷 입은 이웃'), models: ['pyjama'], from: 1, speed: 1, patience: 1.15, young: true,
-    likes: ['milk', 'milk', 'bread', 'choco', 'cup', 'jelly', 'steamed', 'sweet', 'seaweed', 'berry', 'potato'], staysChance: 0.5, cashChance: 0.3,
+    likes: ['milk', 'milk', 'bread', 'choco', 'cup', 'jelly', 'steamed', 'sweet', 'seaweed', 'berry', 'potato', 'chicken', 'gangjeong'], staysChance: 0.5, cashChance: 0.3,
     hello: [tx("Don't tell my bed.", '침대엔 비밀이에요.'), tx('I dressed up for this.', '나름 차려입고 나왔어요.'), tx('The bear wanted a snack.', '곰이 간식 먹고 싶대요.')],
     chat: [
       tx('I counted sheep. One of them looked hungry.', '양을 세는데 한 마리가 배고파 보이더라고요.'),
@@ -238,7 +246,7 @@ export const NIGHT_OWLS: CustomerType[] = [
   },
   {
     id: 'nurse', label: tx('Night nurse', '야간 간호사'), models: ['nurse'], from: 1, speed: 1.4, patience: 1, young: false,
-    likes: ['kimbap', 'kimbap', 'coffee', 'coffee', 'sandwich', 'cup', 'dosirak', 'vitamin', 'ginseng', 'choco', 'warmer', 'mint', 'steamed'], staysChance: 0.65, cashChance: 0.08,
+    likes: ['kimbap', 'kimbap', 'coffee', 'coffee', 'sandwich', 'cup', 'dosirak', 'vitamin', 'ginseng', 'choco', 'warmer', 'mint', 'steamed', 'gangjeong'], staysChance: 0.65, cashChance: 0.08,
     hello: [tx('Lunch, finally.', '이제야 점심 먹어요.'), tx('My feet clocked out first.', '발은 벌써 퇴근했어요.'), tx('If my phone rings, I was never here.', '전화 오면 저 여기 없는 거예요.')],
     chat: [
       tx('Everyone on the ward is asleep. I left on tiptoe, just in case.', '병동은 다들 주무세요. 혹시 몰라서 발끝으로 나왔어요.'),
@@ -249,7 +257,7 @@ export const NIGHT_OWLS: CustomerType[] = [
   },
   {
     id: 'rider', label: tx('Delivery rider', '배달 기사'), models: ['rider'], from: 2, speed: 1.5, patience: 0.9, young: false,
-    likes: ['ramyeon', 'ramyeon', 'kimbap', 'coffee', 'dosirak', 'steamed', 'ginseng', 'vitamin', 'warmer', 'tea', 'corn', 'onion'], staysChance: 0.7, cashChance: 0.14,
+    likes: ['ramyeon', 'ramyeon', 'kimbap', 'coffee', 'dosirak', 'steamed', 'ginseng', 'vitamin', 'warmer', 'tea', 'corn', 'onion', 'chicken', 'chicken', 'skewer'], staysChance: 0.7, cashChance: 0.14,
     hello: [tx("This one's for me.", '이건 제가 먹을 거예요.'), tx("I'm on my break. All six minutes of it.", '지금 쉬는 시간이에요. 육 분이나요.'), tx("I've been smelling fried chicken all night.", '밤새 남의 치킨 냄새만 맡았어요.')],
     chat: [
       tx('Even the lift knows me.', '이젠 엘리베이터도 절 알아봐요.'),
@@ -260,7 +268,7 @@ export const NIGHT_OWLS: CustomerType[] = [
   },
   {
     id: 'padded', label: tx('Student in a long padded coat', '롱패딩 입은 학생'), models: ['parka'], from: 2, cool: true, speed: 1.1, patience: 1.05, young: true,
-    likes: ['steamed', 'steamed', 'cup', 'ramyeon', 'warmer', 'tea', 'sweet', 'choco', 'pumpkin', 'coffee', 'berry', 'chips'], staysChance: 0.75, cashChance: 0.16,
+    likes: ['steamed', 'steamed', 'cup', 'ramyeon', 'warmer', 'tea', 'sweet', 'choco', 'pumpkin', 'coffee', 'berry', 'chips', 'corndog', 'skewer'], staysChance: 0.75, cashChance: 0.16,
     hello: [tx("I'm wearing my blanket.", '이불을 입고 왔어요.'), tx("My wallet's in here somewhere.", '지갑이 여기 어딘가에 있어요.'), tx('Is it warm in here, or is it the coat?', '여기가 따뜻한 거예요, 패딩이 따뜻한 거예요?')],
     chat: [
       tx("I found last year's bus card in this pocket. And a tangerine. Let's not talk about the tangerine.", '주머니에서 작년 교통카드가 나왔어요. 귤도요. 귤 얘긴 안 할래요.'),
@@ -271,7 +279,7 @@ export const NIGHT_OWLS: CustomerType[] = [
   },
   {
     id: 'visitor', label: tx('Traveller', '여행자'), models: ['visitor'], from: 3, speed: 1.05, patience: 1.2, young: false,
-    likes: ['milk', 'milk', 'kimbap', 'ramyeon', 'cup', 'yakgwa', 'seaweed', 'soju', 'onion', 'pumpkin', 'figure', 'steamed', 'berry'], staysChance: 0.75, cashChance: 0.45,
+    likes: ['milk', 'milk', 'kimbap', 'ramyeon', 'cup', 'yakgwa', 'seaweed', 'soju', 'onion', 'pumpkin', 'figure', 'steamed', 'berry', 'chicken', 'corndog', 'gangjeong'], staysChance: 0.75, cashChance: 0.45,
     hello: [tx('I said hello to your door. It said hello back.', '문에 인사했더니 문도 인사하네요.'), tx("My body thinks it's lunchtime.", '제 몸은 지금 점심시간이래요.'), tx('I came in for one photo. Now I have a basket.', '사진 한 장만 찍으려고 했는데 바구니를 들고 있네요.')],
     chat: [
       tx("I've seen two palaces and a mountain. I've stayed here the longest.", '궁 두 곳이랑 산 하나를 봤는데, 여기 제일 오래 있었어요.'),
@@ -293,7 +301,7 @@ export const NIGHT_OWLS: CustomerType[] = [
   },
   {
     id: 'idol', label: tx('Trainee', '연습생'), models: ['idol'], from: 4, speed: 1.35, patience: 1, young: true,
-    likes: ['tea', 'vitamin', 'jelly', 'berry', 'kimbap', 'ramyeon', 'ramyeon', 'sweet', 'mint', 'figure', 'milk', 'steamed'], staysChance: 0.6, cashChance: 0.1,
+    likes: ['tea', 'vitamin', 'jelly', 'berry', 'kimbap', 'ramyeon', 'ramyeon', 'sweet', 'mint', 'figure', 'milk', 'steamed', 'gangjeong'], staysChance: 0.6, cashChance: 0.1,
     hello: [tx('My knees know the choreography.', '무릎은 안무를 다 외웠어요.'), tx("Is there sugar in this? No, don't tell me.", '여기 설탕 들어갔어요? 아니, 말하지 마세요.'), tx('I only came out for some air. Honestly.', '바람만 쐬러 나온 거예요. 진짜로요.')],
     chat: [
       tx("The mirror's seen enough of me today.", '거울도 오늘은 저한테 지쳤을 거예요.'),
@@ -304,7 +312,7 @@ export const NIGHT_OWLS: CustomerType[] = [
   },
   {
     id: 'busker', label: tx('Street musician', '거리 가수'), models: ['busker'], from: 4, speed: 1.1, patience: 1.2, young: true,
-    likes: ['ramyeon', 'cup', 'coffee', 'beer', 'steamed', 'mint', 'mint', 'tea', 'warmer', 'bread', 'corn', 'potato'], staysChance: 0.8, cashChance: 0.75,
+    likes: ['ramyeon', 'cup', 'coffee', 'beer', 'steamed', 'mint', 'mint', 'tea', 'warmer', 'bread', 'corn', 'potato', 'skewer', 'chicken'], staysChance: 0.8, cashChance: 0.75,
     hello: [tx('My audience was mostly pigeons.', '관객은 거의 비둘기였어요.'), tx("Don't mind the guitar. He's with me.", '기타는 신경 쓰지 마세요. 일행이에요.'), tx('My fingers are asking for something warm.', '손가락이 따뜻한 걸 찾네요.')],
     chat: [
       tx("They stayed for three songs, the pigeons. That's my record.", '비둘기들이 세 곡이나 듣고 갔어요. 최고 기록이에요.'),
@@ -331,9 +339,9 @@ export const CHILD: CustomerType = {
   likes: ['jelly'], staysChance: 0, cashChance: 0, hello: [tx('Hello.', '안녕하세요.')], chat: [],
 }
 
-/** Both sides of the snack aisle count as one place when someone asks the way. */
-export type Area = Exclude<Fixture, 'aisle'>
-export const areaOf = (pid: ProductId): Area => { const { fixture } = product(pid); return fixture === 'aisle' ? 'gondolaB' : fixture }
+/** Both sides of the snack aisle count as one place when someone asks the way, and so do both shelves of the hot case. */
+export type Area = Exclude<Fixture, 'aisle' | 'hotLow'>
+export const areaOf = (pid: ProductId): Area => { const { fixture } = product(pid); return fixture === 'aisle' ? 'gondolaB' : fixture === 'hotLow' ? 'hot' : fixture }
 
 /** Parts of the store, named as they are on the signs. */
 export const AREAS: Record<Area, Text> = {
@@ -345,6 +353,7 @@ export const AREAS: Record<Area, Text> = {
   gondolaC: tx('Treats aisle, by the window', '창가 쪽 간식 · 젤리 통로'),
   rack: tx('Health and snack rack, right wall', '오른쪽 벽 건강 · 간식 선반'),
   steamer: tx('The steamer on the counter', '계산대 위 찜기'),
+  hot: tx('The hot case, far end of the counter', '계산대 끝 치킨 진열대'),
 }
 
 /** Things two friends say to each other. Lines take turns, starting with whoever is paying. */

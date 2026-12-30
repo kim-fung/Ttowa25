@@ -277,7 +277,7 @@ export interface Season { title: Text; intro: Text; wants: ProductId[]; hello: T
 export const SEASONS: Record<SeasonId, Season> = {
   spring: {
     title: tx('Cherry blossom', '벚꽃'), intro: tx('Petals blow in every time the door opens. Nobody wants to go home yet.', '문이 열릴 때마다 꽃잎이 들어온다. 다들 아직 집에 가기 싫은가 보다.'), patience: 1.15,
-    wants: ['kimbap', 'beer', 'tea', 'sandwich', 'berry'], hello: [tx('Is there a petal on my face?', '제 얼굴에 꽃잎 붙었어요?'), tx('We walked the whole stream. My feet are finished.', '벚꽃길을 다 걸었어요. 발이 없어진 것 같아요.')],
+    wants: ['kimbap', 'beer', 'tea', 'sandwich', 'berry', 'chicken', 'skewer'], hello: [tx('Is there a petal on my face?', '제 얼굴에 꽃잎 붙었어요?'), tx('We walked the whole stream. My feet are finished.', '벚꽃길을 다 걸었어요. 발이 없어진 것 같아요.')],
   },
   heat: {
     title: tx('Tropical night', '열대야'), intro: tx('Still 28 degrees at midnight. Keep the drinks fridge full, because tempers are short.', '자정인데도 28도. 음료 냉장고를 가득 채우세요. 다들 예민하니까.'), patience: 0.85,
@@ -293,11 +293,11 @@ export const SEASONS: Record<SeasonId, Season> = {
   },
   snow: {
     title: tx('First snow', '첫눈'), intro: tx('It started at ten. By midnight the whole road is quiet and everybody wants something hot.', '열 시부터 내리기 시작했다. 자정이면 길은 조용해지고 다들 따뜻한 걸 찾는다.'), patience: 1.2,
-    wants: ['ramyeon', 'cup', 'warmer', 'ramyeon', 'coffee', 'steamed'], hello: [tx('Did you see? It is snowing!', '봤어요? 눈 와요!'), tx('I promised someone we would meet on the first snow.', '첫눈 오면 만나기로 한 사람이 있는데요.')],
+    wants: ['ramyeon', 'cup', 'warmer', 'ramyeon', 'coffee', 'steamed', 'corndog'], hello: [tx('Did you see? It is snowing!', '봤어요? 눈 와요!'), tx('I promised someone we would meet on the first snow.', '첫눈 오면 만나기로 한 사람이 있는데요.')],
   },
   christmas: {
     title: tx('Christmas Eve', '크리스마스이브'), intro: tx('The cakes across the road sold out at eight. You are the last hope for dessert.', '길 건너 케이크는 여덟 시에 다 팔렸다. 이제 디저트는 이 가게뿐.'), patience: 1.1,
-    wants: ['choco', 'bread', 'choco', 'figure', 'milk'], hello: [tx('Any cake left? Any at all?', '케이크 남은 거 있어요? 아무거나요.'), tx('Merry Christmas. You drew the short straw?', '메리 크리스마스. 오늘 당번이세요?')],
+    wants: ['choco', 'bread', 'choco', 'figure', 'milk', 'chicken', 'chicken'], hello: [tx('Any cake left? Any at all?', '케이크 남은 거 있어요? 아무거나요.'), tx('Merry Christmas. You drew the short straw?', '메리 크리스마스. 오늘 당번이세요?')],
   },
 }
 

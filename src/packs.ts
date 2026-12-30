@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { FLAVOURS, TASTES, type Art, type Pack, type Product, type Variant } from './data'
+import { hotFace, hotShape } from './hotfood'
 import { canvasTexture, creases, lottery, shade, text, type Draw } from './paint'
 
 export interface PackModel {
@@ -286,6 +287,7 @@ const SIZE: Record<Pack, [number, number, number, number]> = {
   onigiri: [0.115, 0.105, 0.05, 0.12], tray: [0.24, 0.055, 0.17, 0.5], wedge: [0.125, 0.125, 0.07, 0], milk: [0.078, 0.112, 0.078, 0],
   can: [0.06, 0.125, 0.06, 0], tallcan: [0.068, 0.168, 0.068, 0], pet: [0.066, 0.225, 0.066, 0], soju: [0.068, 0.215, 0.068, 0],
   pouch: [0.165, 0.2, 0.06, 0.1], cup: [0.108, 0.098, 0.108, 0], carton: [0.17, 0.12, 0.075, 0], bun: [0.15, 0.11, 0.075, 0.2], flat: [0.15, 0.12, 0.05, 0.12], steamed: [0.1, 0.062, 0.1, 0],
+  bucket: [0.1, 0.162, 0.1, 0], bites: [0.132, 0.088, 0.097, 0], skewer: [0.046, 0.165, 0.046, 0], corndog: [0.155, 0.058, 0.062, 0],
 }
 
 function geometry(pack: Pack, shelf: boolean): THREE.BufferGeometry {
@@ -311,6 +313,7 @@ function geometry(pack: Pack, shelf: boolean): THREE.BufferGeometry {
     case 'pet': return shelf ? lathe([[0.031, 0], [0.031, 0.15], [0.014, 0.196], [0.016, 0.222], [0, 0.225]], 9) : lathe([[0, 0], [0.028, 0], [0.032, 0.006], [0.032, 0.06], [0.03, 0.064], [0.03, 0.135], [0.032, 0.14], [0.03, 0.165], [0.014, 0.195], [0.0135, 0.2], [0.016, 0.201], [0.016, 0.222], [0, 0.225]], 18)
     case 'soju': return shelf ? lathe([[0.033, 0], [0.032, 0.13], [0.013, 0.17], [0.0145, 0.214], [0, 0.215]], 9) : lathe([[0, 0], [0.031, 0], [0.033, 0.004], [0.033, 0.12], [0.03, 0.138], [0.014, 0.168], [0.012, 0.2], [0.0145, 0.201], [0.0145, 0.214], [0, 0.215]], 18)
     case 'steamed': return shelf ? lathe([[0.044, 0], [0.05, 0.018], [0.04, 0.045], [0, 0.062]], 11) : lathe([[0, 0], [0.044, 0], [0.049, 0.008], [0.05, 0.02], [0.047, 0.034], [0.038, 0.048], [0.024, 0.057], [0.009, 0.061], [0, 0.062]], 24)
+    case 'bucket': case 'bites': case 'skewer': case 'corndog': return hotShape(pack, shelf)
     case 'cup': return shelf ? lathe([[0.039, 0], [0.051, 0.088], [0.054, 0.095], [0, 0.098]], 12) : lathe([[0, 0], [0.038, 0], [0.04, 0.003], [0.051, 0.088], [0.054, 0.09], [0.054, 0.096], [0, 0.098]], 24)
   }
 }
@@ -338,6 +341,7 @@ function face(p: Product, v: Variant): { draw: Draw; w: number; h: number } {
       g.fillStyle = v.accent; g.globalAlpha = 0.85; g.fillRect(0, 0, w, h * 0.05); g.globalAlpha = 1
       g.fillStyle = '#e6d3a8'; g.fillRect(0, h * 0.93, w, h * 0.07)
     } }
+    case 'bucket': case 'bites': case 'skewer': case 'corndog': return { w: 512, h: 256, draw: hotFace(v) }
     case 'can': return { w: 512, h: 300, draw: wrap(p, v, { metal: true, band: true }) }
     case 'tallcan': return { w: 512, h: 384, draw: wrap(p, v, { metal: true, band: true }) }
     case 'milk': return { w: 512, h: 256, draw: (g, w, h) => {
@@ -428,10 +432,11 @@ function face(p: Product, v: Variant): { draw: Draw; w: number; h: number } {
 const FINISH: Record<Pack, [roughness: number, metalness: number, creased: number]> = {
   onigiri: [0.22, 0, 0.35], tray: [0.2, 0, 0], wedge: [0.2, 0, 0.25], milk: [0.38, 0, 0], can: [0.28, 0.45, 0], tallcan: [0.26, 0.5, 0], pet: [0.14, 0, 0], soju: [0.08, 0, 0],
   pouch: [0.36, 0, 0.8], cup: [0.5, 0, 0], carton: [0.42, 0, 0], bun: [0.2, 0, 0.7], flat: [0.36, 0.05, 0.15], steamed: [0.62, 0, 0],
+  bucket: [0.5, 0, 0], bites: [0.34, 0, 0], skewer: [0.4, 0, 0], corndog: [0.48, 0, 0],
 }
 
 /** Real packs look small from a standing eye height, so everything is drawn a touch oversized. */
-const SCALE: Partial<Record<Pack, number>> = { onigiri: 1.32, wedge: 1.35, milk: 1.35, tray: 1.12, can: 1.12, tallcan: 1.08, pouch: 1.2, cup: 1.28, carton: 1.2, bun: 1.3, flat: 1.3, steamed: 1.1 }
+const SCALE: Partial<Record<Pack, number>> = { onigiri: 1.32, wedge: 1.35, milk: 1.35, tray: 1.12, can: 1.12, tallcan: 1.08, pouch: 1.2, cup: 1.28, carton: 1.2, bun: 1.3, flat: 1.3, steamed: 1.1, bucket: 1.08, bites: 1.16, skewer: 1.08, corndog: 1.1 }
 
 const shapes = new Map<Pack, [full: THREE.BufferGeometry, shelf: THREE.BufferGeometry]>()
 

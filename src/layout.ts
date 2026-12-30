@@ -27,6 +27,8 @@ export const COUNTER = rect(3.2, 4, -0.4, 4.5)
 export const BACKBAR = rect(5.6, 6, 0, 4)
 /** Stands on the counter by the door. */
 export const STEAMER = rect(3.44, 3.84, 3.87, 4.23)
+/** The warm glass case on the other end, open to the aisles. */
+export const HOT_CASE = rect(3.22, 3.98, -0.39, 0.05)
 export const STATION = rect(-6, -5.3, -1.4, 1.6)
 export const BINS = rect(-6, -5.5, 2.1, 3.1)
 export const WINDOW_BAR = rect(-5.4, -0.5, 4.05, 4.5)
@@ -34,6 +36,17 @@ export const FREEZER = rect(-0.3, 0.8, 3.8, 4.5)
 /** Beside the window seats, where the giant bear goes. */
 export const CORNER = rect(-6, -5.42, 3.3, 4.5)
 export const RACK = rect(-5.7, -0.4, -8, -7.35)
+/** Width given to each box in the storeroom. */
+export const CRATE = 0.66
+export const CRATE_TIERS = [0.1, 0.655, 1.21, 1.765]
+
+export const crateSpot = (i: number) => {
+  // The first products sit where they are easiest to see
+  const row = [2, 1, 3, 0][Math.floor(i / 8)]
+  const n = i % 8
+  return { x: (RACK.x0 + RACK.x1) / 2 + (n - 3.5) * CRATE, y: CRATE_TIERS[row] + 0.251, z: -7.66 }
+}
+
 export const TABLES = [rect(-3.9, -3.1, 6.2, 7), rect(-6.7, -5.9, 6.6, 7.4)]
 export const PALLET = rect(5, 6, 4.75, 5.5)
 export const POLE = rect(7.1, 7.4, 9.1, 9.4)
@@ -71,6 +84,8 @@ export const FIXTURES: Record<Fixture, { rect: Rect; widths: number[]; from: num
   aisle: { rect: GONDOLA_C, widths: [1.225, 1.225, 1.225], from: 0, turn: FACE.back },
   rack: { rect: WALL_RACK, widths: [0.5, 0.5, 0.5, 0.5], from: 0, turn: FACE.left },
   steamer: { rect: STEAMER, widths: [0.36], from: 0, turn: FACE.left },
+  hot: { rect: HOT_CASE, widths: [0.38, 0.38], from: 0, turn: FACE.back },
+  hotLow: { rect: HOT_CASE, widths: [0.38, 0.38], from: 0, turn: FACE.back },
 }
 
 /** `x` and `z` mark the middle of a section's front edge, and `turn` is the way it faces. */
@@ -112,13 +127,18 @@ export const CUBBIES: Cubby[] = (() => {
   return list
 })()
 
+/** The line keeps to the counter, so people can still get past it, and leaves a gap for anyone crossing to the fridges. */
 export const QUEUE: Spot[] = [
-  { x: 2.5, z: 1.6, face: FACE.till },
-  { x: 2.5, z: 0.7, face: FACE.street },
-  { x: 2.5, z: -0.2, face: FACE.street },
-  { x: 2.5, z: -1.1, face: FACE.street },
-  { x: 2.5, z: -2, face: FACE.street },
+  { x: 2.82, z: 1.6, face: FACE.till },
+  { x: 2.82, z: 0.78, face: FACE.street },
+  { x: 2.82, z: -0.04, face: FACE.street },
+  { x: 2.82, z: -1.6, face: FACE.street },
+  { x: 2.82, z: -2.42, face: FACE.street },
+  { x: 3.6, z: -1.85, face: FACE.left },
+  { x: 4.4, z: -1.85, face: FACE.left },
 ]
+/** Where people look around while the line is full. */
+export const BROWSE: Spot = { x: -2.2, z: 2.85, face: FACE.back }
 
 export const BURNERS: Spot[] = [
   { x: -4.8, z: -0.8, face: FACE.left },
@@ -158,8 +178,18 @@ export const STREET: Spot[] = [
 ]
 export const PLAYER_START: Spot = { x: 4.8, z: 1.6, face: FACE.left }
 
+/** Open floor where someone can step back to when an aisle is jammed. */
+export const OPEN: Point[] = [{ x: 1.1, z: 2.6 }, { x: -2.2, z: 2.75 }, { x: -4.5, z: 2.6 }, { x: -4.6, z: -3.1 }, { x: 4.1, z: -2.6 }, { x: 1.9, z: 5.8 }]
+
+/** How close two people can come before they would be inside each other: about the width of a head. */
+export const NEAR = 0.62
+/** How far apart people stand, and how wide a berth they plan to give each other. */
+const APART = 0.72
+const BERTH = 0.66
+
 const CELL = 0.25
 const RADIUS = 0.2
+export const BRUSH = 0.16
 const COLS = Math.round((BOUNDS.x1 - BOUNDS.x0) / CELL)
 const ROWS = Math.round((BOUNDS.z1 - BOUNDS.z0) / CELL)
 
@@ -184,11 +214,26 @@ const FREE = Array.from({ length: COLS * ROWS }, (_, i) => {
   return !blocked(c.x, c.z, RADIUS)
 })
 
-function nearestFree(p: Point): number {
+/** The floor with everyone in `people` standing on it. */
+function floor(people: readonly Point[]): readonly boolean[] {
+  if (!people.length) return FREE
+  const open = [...FREE]
+  const reach = Math.ceil(BERTH / CELL)
+  for (const p of people) {
+    const [cx, cz] = [Math.floor((p.x - BOUNDS.x0) / CELL), Math.floor((p.z - BOUNDS.z0) / CELL)]
+    for (let z = Math.max(0, cz - reach); z <= Math.min(ROWS - 1, cz + reach); z++) for (let x = Math.max(0, cx - reach); x <= Math.min(COLS - 1, cx + reach); x++) {
+      const c = centre(z * COLS + x)
+      if (Math.hypot(c.x - p.x, c.z - p.z) < BERTH) open[z * COLS + x] = false
+    }
+  }
+  return open
+}
+
+function nearestFree(p: Point, open: readonly boolean[]): number {
   let best = -1
   let bestD = Infinity
-  for (let i = 0; i < FREE.length; i++) {
-    if (!FREE[i]) continue
+  for (let i = 0; i < open.length; i++) {
+    if (!open[i]) continue
     const c = centre(i)
     const d = (c.x - p.x) ** 2 + (c.z - p.z) ** 2
     if (d < bestD) { bestD = d; best = i }
@@ -196,11 +241,13 @@ function nearestFree(p: Point): number {
   return best
 }
 
-function clear(a: Point, b: Point): boolean {
+/** Whether someone can walk straight from one place to another. Brushing against a shelf on the way is fine with a smaller `r`. */
+export function clear(a: Point, b: Point, people: readonly Point[] = [], r = RADIUS): boolean {
   const steps = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.1)
   for (let i = 0; i <= steps; i++) {
     const t = steps ? i / steps : 0
-    if (blocked(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, RADIUS)) return false
+    const [x, z] = [a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t]
+    if (blocked(x, z, r) || people.some((p) => Math.hypot(p.x - x, p.z - z) < BERTH)) return false
   }
   return true
 }
@@ -241,10 +288,59 @@ export function beside(spot: Spot): Spot {
   return { ...at, face: free ? Math.atan2(spot.x - at.x, spot.z - at.z) : spot.face }
 }
 
-/** A* over a coarse grid, then straightened. Returns null when no route exists. */
-export function findPath(from: Point, to: Point): Point[] | null {
-  const start = nearestFree(from)
-  const goal = nearestFree(to)
+/** Whether someone already standing close to others can walk straight to `to` without getting any closer than they may. */
+function canLeave(from: Point, to: Point, people: readonly Point[]): boolean {
+  const steps = Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) / 0.04)
+  const last = people.map((p) => Math.hypot(p.x - from.x, p.z - from.z))
+  for (let i = 1; i <= steps; i++) {
+    const [x, z] = [from.x + ((to.x - from.x) * i) / steps, from.z + ((to.z - from.z) * i) / steps]
+    for (const [k, p] of people.entries()) {
+      const d = Math.hypot(p.x - x, p.z - z)
+      if (d < NEAR + 0.005 && d < last[k]) return false
+      last[k] = d
+    }
+  }
+  return true
+}
+
+/** The first square to walk to: the closest one that can be reached without squeezing past anybody. */
+function firstStep(from: Point, open: readonly boolean[], people: readonly Point[]): number {
+  if (!people.length) return nearestFree(from, open)
+  const near = people.filter((p) => Math.hypot(p.x - from.x, p.z - from.z) < 1.8)
+  const [cx, cz] = [Math.floor((from.x - BOUNDS.x0) / CELL), Math.floor((from.z - BOUNDS.z0) / CELL)]
+  const around: [number, number][] = []
+  for (let z = Math.max(0, cz - 4); z <= Math.min(ROWS - 1, cz + 4); z++) for (let x = Math.max(0, cx - 4); x <= Math.min(COLS - 1, cx + 4); x++) {
+    const i = z * COLS + x
+    const c = centre(i)
+    if (open[i]) around.push([Math.hypot(c.x - from.x, c.z - from.z), i])
+  }
+  const [, first] = around.sort((a, b) => a[0] - b[0]).find(([, i]) => clear(from, centre(i), [], BRUSH) && canLeave(from, centre(i), near)) ?? []
+  return first ?? -1
+}
+
+/** The closest place to `spot` with room to stand, given where everyone else is or is heading. Null when there is none in sight. */
+export function placeNear(spot: Spot, taken: readonly Point[], apart = APART): Spot | null {
+  const room = (p: Point) => taken.every((o) => Math.hypot(o.x - p.x, o.z - p.z) >= apart)
+  if (room(spot)) return spot
+  for (const r of [0.4, 0.75, 1.1, 1.45, 1.8, 2.3]) for (let i = 0; i < 16; i++) {
+    // Beside comes first, then a step back
+    const a = spot.face + Math.PI / 2 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (Math.PI / 8)
+    const p = { x: spot.x + Math.sin(a) * r, z: spot.z + Math.cos(a) * r }
+    if (!blocked(p.x, p.z, RADIUS + 0.02) && room(p) && clear(spot, p)) return { ...p, face: spot.face }
+  }
+  return null
+}
+
+/**
+ * A* over a coarse grid, then straightened, keeping clear of `people`. Returns null when no route exists.
+ * It goes a fair way round anyone in `busy` too, but past them if there is no other way, as they may have moved by then.
+ */
+export function findPath(from: Point, to: Point, people: readonly Point[] = [], busy: readonly Point[] = []): Point[] | null {
+  const open = floor(people)
+  const quiet = floor(busy)
+  const start = firstStep(from, open, people)
+  const goal = nearestFree(to, open)
+  if (start < 0 || goal < 0) return null
   const g = new Float32Array(FREE.length).fill(Infinity)
   const came = new Int32Array(FREE.length).fill(-1)
   const heap: [number, number][] = [[0, start]]
@@ -265,8 +361,8 @@ export function findPath(from: Point, to: Point): Point[] | null {
       const nz = cz + dz
       if (nx < 0 || nz < 0 || nx >= COLS || nz >= ROWS) continue
       const n = nz * COLS + nx
-      if (!FREE[n] || (dx && dz && (!FREE[cz * COLS + nx] || !FREE[nz * COLS + cx]))) continue
-      const cost = g[cur] + (dx && dz ? Math.SQRT2 : 1)
+      if (!open[n] || (dx && dz && (!open[cz * COLS + nx] || !open[nz * COLS + cx]))) continue
+      const cost = g[cur] + (dx && dz ? Math.SQRT2 : 1) + (quiet[n] ? 0 : 6)
       if (cost < g[n]) { g[n] = cost; came[n] = cur; push(heap, [cost + h(n), n]) }
     }
   }
@@ -275,8 +371,9 @@ export function findPath(from: Point, to: Point): Point[] | null {
   for (let i = goal; i !== -1; i = came[i]) cells.unshift(centre(i))
   const path: Point[] = []
   let anchor = from
+  const all = busy.length ? [...people, ...busy] : people
   for (let i = 0; i < cells.length - 1; i++) {
-    if (!clear(anchor, cells[i + 1])) { path.push(cells[i]); anchor = cells[i] }
+    if (!clear(anchor, cells[i + 1], all)) { path.push(cells[i]); anchor = cells[i] }
   }
   path.push({ x: to.x, z: to.z })
   return path

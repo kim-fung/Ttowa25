@@ -16,12 +16,14 @@ export const TIERS: Record<Fixture | 'end', number[]> = {
   gondolaC: GONDOLA,
   aisle: GONDOLA,
   steamer: [1.363, 1.213, 1.063],
+  hot: [1.306],
+  hotLow: [1.056],
   rack: [1.92, 1.64, 1.36, 1.08, 0.8, 0.5, 0.16],
   end: [1.2, 0.92, 0.64, 0.38, 0.13],
 }
 
 /** How far back goods stand, where it is less than usual. */
-const DEPTH: Partial<Record<Fixture, number>> = { gondolaA: 0.3, gondolaB: 0.3, gondolaC: 0.3, aisle: 0.24, rack: 0.22, steamer: 0.28 }
+const DEPTH: Partial<Record<Fixture, number>> = { gondolaA: 0.3, gondolaB: 0.3, gondolaC: 0.3, aisle: 0.24, rack: 0.22, steamer: 0.28, hot: 0.34, hotLow: 0.34 }
 
 interface Slot { x: number; y: number; z: number; ry: number; row: number; keep: number; variant: number }
 /** A stretch of shelf: the middle of its front edge, the way it faces and how long it is. */

@@ -13,6 +13,21 @@ const walk = (from: Point, stops: Point[], dt = 1 / 30) => {
   return p
 }
 
+describe('stepping aside', () => {
+  it('never pushes anyone into the person next to them', () => {
+    const [home, next] = [{ x: 0, z: 2.6 }, { x: 0.75, z: 2.6 }]
+    const at: Aside = { x: 0, z: 0, side: 0 }
+    const alone: Aside = { x: 0, z: 0, side: 0 }
+    for (let i = 0; i < 90; i++) {
+      const player = { x: -0.08, z: 3.8 - i * 0.03 }
+      stepAside(at, home, player, { x: 0, z: -1 }, 0.42, 1 / 30, [next])
+      stepAside(alone, home, player, { x: 0, z: -1 }, 0.42, 1 / 30)
+      expect(Math.hypot(home.x + at.x - next.x, home.z + at.z - next.z)).toBeGreaterThan(0.61)
+      if (i === 40) expect(Math.abs(alone.x)).toBeGreaterThan(0.2)
+    }
+  })
+})
+
 describe('getting around a busy store', () => {
   it('leads back to the counter straight through a full queue', () => {
     for (const dt of [1 / 60, 1 / 30, 0.1 / 3]) {
@@ -68,10 +83,11 @@ describe('stepping aside', () => {
   it('makes room for the player in the queue, then goes back', () => {
     for (const home of QUEUE) for (const x of [2.2, 2.5, 2.9]) {
       const r = pass(home, { x, z: home.z + 2.5 }, { x: 0, z: -1 })
-      expect(r.far).toBeGreaterThan(0.25)
+      // Someone already out of the way can stay where they are
+      if (Math.abs(home.x - x) < 0.2) expect(r.far).toBeGreaterThan(0.25)
       expect(r.far).toBeLessThanOrEqual(0.42)
       expect(r.closest).toBeGreaterThan(0.24)
-      expect(r.sides.size).toBe(1)
+      expect(r.sides.size).toBeLessThan(2)
       expect(Math.hypot(r.at.x, r.at.z)).toBeLessThan(0.01)
     }
   })

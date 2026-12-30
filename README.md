@@ -12,7 +12,7 @@ Works with a keyboard and mouse, or on a phone or tablet. No download or account
 
 ## The job
 
-Ring people up, count change, check IDs, take parcels and keep the shelves full. Look after the ones who stay for ramyeon. A night takes about six minutes, and your progress is saved in your browser.
+Ring people up, count change, check IDs, take parcels, and keep the shelves and the hot chicken case full. Look after the ones who stay for ramyeon. A night takes about six minutes, and your progress is saved in your browser.
 
 ![A crowd of customers: a street musician, a nurse, a trainee, a hiking auntie, a neighbour in pyjamas, a traveller, a student in a padded coat, a delivery rider and a small child](docs/people.jpg)
 
