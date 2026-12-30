@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { BOOK_REWARDS, BORN_BY, CASH_KEYS, CUSTOMERS, DECOR, FLAVOURS, FRESH, LOCKED, PRODUCTS, RULES, UPGRADES, WISHES, product, type ProductId } from './data'
 import { KEEPSAKES, REMARKS, forecast, keepsakes } from './extras'
-import { Shift, type Customer, type ShiftOptions } from './game'
+import { Shift, pieces, type Customer, type ShiftOptions } from './game'
 import { ASK_SPOT, BREAKER, BURNERS, CAT, COOK_WAIT, CRATES, CUBBIES, CUBBY, DROPOFF, PLAYER_START, PUDDLES, QUEUE, SEATS, SEAT_WAIT, SHELVES, STATION, STREET, blocked, findPath } from './layout'
 import { afterShift, arrange, buy, ending, newSave, parseSave, perks } from './save'
 import { CHAPTER_ONE, NIGHTS, REGULARS, SEASONS, TUTORIAL, type Night, type RegularId } from './story'
@@ -77,14 +77,57 @@ describe('checkout', () => {
     s.promos = []
     const c = customerAtTill(s, ['dosirak'], { pay: 'cash' })
     scanAll(s)
-    const mood = c.mood
-    s.addChange(100000)
-    s.giveChange()
+    c.tender = 10000
+    s.addChange(5000)
+    run(s, 2)
     expect(s.stats.served).toBe(0)
-    expect(c.mood).toBeLessThan(mood)
-    s.addChange(s.changeDue)
-    s.giveChange()
+    s.addChange(1000)
+    run(s, 2)
+    expect(s.change).toBeGreaterThan(s.changeDue)
+    expect(s.stats.served).toBe(0)
+    s.undoChange()
+    s.addChange(100)
+    s.addChange(100)
+    // Right, so another tap changes nothing and the sale finishes by itself
+    s.addChange(100)
+    s.undoChange()
+    expect(s.change).toBe(s.changeDue)
+    expect(s.stats.served).toBe(0)
+    run(s, 0.6)
+    expect(s.stats).toMatchObject({ served: 1, revenue: 4800 })
+    run(s, 2)
     expect(s.stats.served).toBe(1)
+  })
+
+  it('needs nothing from the player when the cash is exact, but waits out a power cut', () => {
+    const s = make(3)
+    s.promos = []
+    const c = customerAtTill(s, ['dosirak'], { pay: 'cash' })
+    scanAll(s)
+    c.tender = 4800
+    s.power = false
+    run(s, 3)
+    expect(s.stats.served).toBe(0)
+    s.power = true
+    run(s, 1.5)
+    expect(s.stats.served).toBe(1)
+  })
+
+  it('keeps change quick to count, and leaves time to mention a free item', () => {
+    const s = make(12)
+    s.promos = ['milk']
+    const c = customerAtTill(s, ['milk'], { pay: 'cash' })
+    let exact = 0
+    for (let total = 500; total <= 40000; total += 100) for (let i = 0; i < 5; i++) {
+      c.reminded = true
+      const tender = s['tenderFor'](c, total)
+      expect(tender).toBeGreaterThanOrEqual(total)
+      expect(pieces(tender - total)).toBeLessThanOrEqual(4)
+      if (tender === total) exact++
+      c.reminded = false
+      expect(s['tenderFor'](c, total)).toBeGreaterThan(total)
+    }
+    expect(exact / (396 * 5)).toBeGreaterThan(0.5)
   })
 
   it('sends a reminded customer back for the free item', () => {
@@ -115,6 +158,7 @@ describe('things that used to go wrong', () => {
     s.promos = []
     customerAtTill(s, ['dosirak'], { pay: 'cash' })
     scanAll(s)
+    s.atTill!.tender = 10000
     s.addChange(1000)
     s.addChange(100)
     const other = s.spawn({ plan: ['milk'], pay: 'card' })
@@ -457,14 +501,12 @@ describe('tips', () => {
     s.atCounter = true
     const c = customerAtTill(s, ['dosirak'], { pay: 'cash' })
     scanAll(s)
+    c.tender = 5000
     run(s, 0.1)
     expect(s.tip?.tip.id).toBe('cash')
-    const { mood } = c
-    s.addChange(100000)
-    s.giveChange()
-    expect(c.mood).toBe(mood)
-    s.addChange(s.changeDue)
-    s.giveChange()
+    s.addChange(100)
+    s.addChange(100)
+    run(s, 0.6)
     expect(s.learned.has('cash')).toBe(true)
   })
 
@@ -559,7 +601,7 @@ function clerk(s: Shift) {
     if (i >= 0) return s.perform({ t: 'item', i })
     if (c.pay === 'card') return s.perform({ t: 'card' })
     for (const k of CASH_KEYS) while (s.change + k <= s.changeDue) s.addChange(k)
-    return s.giveChange()
+    return
   }
   const lost = s.customers.find((x) => x.phase === 'lost' && !x.moving && x.care < 2)
   if (lost && s.stock.milk > 0) return s.perform({ t: 'cust', id: lost.id })

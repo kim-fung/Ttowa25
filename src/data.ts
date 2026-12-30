@@ -150,7 +150,7 @@ export interface CustomerType {
 export const CUSTOMERS: CustomerType[] = [
   {
     id: 'office', label: tx('Office worker', '직장인'), models: ['suit', 'blazer'], speed: 1.2, patience: 1.1, young: false,
-    likes: ['ramyeon', 'tea', 'choco', 'dosirak', 'milk', 'beer', 'soju', 'coffee', 'yakgwa', 'warmer'], staysChance: 0.7, cashChance: 0.2,
+    likes: ['ramyeon', 'tea', 'choco', 'dosirak', 'milk', 'beer', 'soju', 'coffee', 'yakgwa', 'warmer'], staysChance: 0.7, cashChance: 0.35,
     hello: [tx('Team dinner. Third round. I escaped.', '회식 3차에서 도망 나왔어요.'), tx('Do I look sober? Be honest.', '저 멀쩡해 보여요? 솔직하게요.'), tx('Just these, please.', '이것만 주세요.')],
     chat: [
       tx('My boss sang four songs. Four. Nobody asked.', '부장님이 네 곡이나 부르셨어요. 아무도 안 시켰는데.'),
@@ -160,7 +160,7 @@ export const CUSTOMERS: CustomerType[] = [
   },
   {
     id: 'neighbour', label: tx('Neighbour', '동네 주민'), models: ['knit', 'dress'], speed: 1.15, patience: 1, young: true,
-    likes: ['sandwich', 'milk', 'bread', 'seaweed', 'tea', 'cup', 'jelly', 'beer', 'sweet', 'warmer', 'yakgwa'], staysChance: 0.45, cashChance: 0.35,
+    likes: ['sandwich', 'milk', 'bread', 'seaweed', 'tea', 'cup', 'jelly', 'beer', 'sweet', 'warmer', 'yakgwa'], staysChance: 0.45, cashChance: 0.5,
     hello: [tx("Couldn't sleep. Is it always this bright in here?", '잠이 안 와서요. 여긴 항상 이렇게 밝아요?'), tx('Oh good, you are open.', '다행이다, 열려 있네요.')],
     chat: [
       tx('My upstairs neighbour is learning the drums. At midnight.', '윗집이 드럼을 배우나 봐요. 자정에요.'),
@@ -170,7 +170,7 @@ export const CUSTOMERS: CustomerType[] = [
   },
   {
     id: 'student', label: tx('Student', '대학생'), models: ['tee'], speed: 1.45, patience: 0.95, young: true,
-    likes: ['cup', 'ramyeon', 'kimbap', 'chips', 'corn', 'beer', 'soju', 'coffee', 'figure', 'sweet'], staysChance: 0.8, cashChance: 0.3,
+    likes: ['cup', 'ramyeon', 'kimbap', 'chips', 'corn', 'beer', 'soju', 'coffee', 'figure', 'sweet'], staysChance: 0.8, cashChance: 0.45,
     hello: [tx('Hi… is it still today?', '안녕하세요… 아직 오늘 맞죠?'), tx('Group project. Send help.', '조별 과제예요. 살려 주세요.')],
     chat: [
       tx("I've been reading the same page since nine.", '아홉 시부터 같은 페이지만 보고 있어요.'),

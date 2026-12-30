@@ -297,7 +297,6 @@ async function boot() {
     else if (name === 'skip') { if (shift.tutorial) shift.skipTutorial(); else if (shift.tip) shift.learn(shift.tip.tip.id) }
     else if (name === 'next') { if (shift.talk?.stage !== 'replies') shift.advanceTalk() }
     else if (name === 'undo') shift.undoChange()
-    else if (name === 'give') shift.giveChange()
     else answer(+name)
   }
   document.getElementById('hud')!.addEventListener('pointerdown', (e) => {
@@ -360,7 +359,6 @@ async function boot() {
     else if (e.code === 'KeyT') command('skip')
     else if (e.code === 'KeyB') openBook()
     else if (e.code === 'Backspace') command('undo')
-    else if (e.code === 'Enter' || e.code === 'NumpadEnter') { if (!e.repeat) command('give') }
     else {
       const n = /^(?:Digit|Numpad)([1-4])$/.exec(e.code)
       if (!n) return

@@ -52,7 +52,8 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
   floor.position.set(0, 0.004, 0)
   floor.receiveShadow = true
   scene.add(floor)
-  b.box(matte, '#8f8c86', 6, 0.02, 3.5, -3, -0.006, -6.25)
+  // A hair lower than the shop floor, because they overlap in the doorway and would flicker at the same height
+  b.box(matte, '#8f8c86', 6, 0.02, 3.5, -3, -0.01, -6.25)
   for (const w of WALLS) if (w.z0 !== 4.5) b.block(matte, '#f6f3ec', w, 0, CEILING, grounded(CEILING, 0.86))
   b.box(matte, '#a9a59d', 6.2, CEILING, 0.2, -3, CEILING / 2, -8.1)
   b.box(matte, '#f6f3ec', 1.2, CEILING - 2.15, 0.2, -4.8, 2.15 + (CEILING - 2.15) / 2, -4.6)

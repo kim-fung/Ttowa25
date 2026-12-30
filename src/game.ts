@@ -1,5 +1,5 @@
 import {
-  AREAS, BANTER, BOOK_REWARDS, BORN_BY, CHILD, CUSTOMERS, FLAVOURS, FRESH, GRANNY, LOCKED, PRODUCTS, RULES, TASTES, WISHES, WON, flavour, isNoodle, product, tx,
+  AREAS, BANTER, BOOK_REWARDS, BORN_BY, CASH_KEYS, CHILD, CUSTOMERS, FLAVOURS, FRESH, GRANNY, LOCKED, PRODUCTS, RULES, TASTES, WISHES, WON, flavour, isNoodle, product, tx,
   type CustomerType, type Fixture, type Model, type DecorId, type Noodle, type ProductId, type Text, type UpgradeId, type Wish,
 } from './data'
 import { KEEPSAKES, REMARKS, requestFor, type KeepsakeId, type Request, type RequestId } from './extras'
@@ -127,6 +127,9 @@ const COOKED: ProductId[] = ['ramyeon', 'cup']
 const EAT_IN: ProductId[] = ['dosirak', 'kimbap', 'sandwich', 'bread']
 const PROMO_POOL: ProductId[] = ['coffee', 'milk', 'choco', 'chips', 'tea', 'jelly', 'corn', 'bread']
 
+/** How many notes and coins it takes to make an amount. */
+export const pieces = (amount: number) => CASH_KEYS.reduce((n, k) => { const count = Math.floor(amount / k); amount -= count * k; return n + count }, 0)
+
 export class Shift {
   night: number
   plan: Night
@@ -151,6 +154,8 @@ export class Shift {
   promos: ProductId[]
   /** Notes and coins counted out so far. */
   tray: number[] = []
+  /** Seconds the right money has been on the counter. */
+  private settled = 0
   idCheck: number | null = null
   talk: Talk | null = null
   choice: Choice | null = null
@@ -304,13 +309,16 @@ export class Shift {
   get awaitingChange() { return this.power && this.allScanned && this.atTill!.pay === 'cash' && !this.idCheck }
 
   addChange(n: number) {
-    if (!this.awaitingChange) return
+    if (!this.awaitingChange || this.change === this.changeDue) return
     this.tray.push(n)
     this.effect({ name: 'change', n })
     this.sound(n >= 1000 ? 'bill' : 'coin')
+    if (this.change > this.changeDue) this.say(this.atTill!, tx("That's a bit too much.", '거스름돈이 조금 더 많은데요?'))
   }
 
   undoChange() {
+    // Once it is right, it is already on its way to the customer
+    if (this.awaitingChange && this.change === this.changeDue) return
     const n = this.tray.pop()
     if (!n) return
     this.effect({ name: 'undo' })
@@ -319,14 +327,12 @@ export class Shift {
 
   private clearChange() { this.tray = []; this.effect({ name: 'reset' }) }
 
-  giveChange() {
-    const c = this.atTill
-    if (!c || !this.awaitingChange) return
-    if (this.change === this.changeDue) return this.completeSale(c)
-    this.say(c, this.change > this.changeDue ? tx("That's too much. Count again?", '거스름돈이 더 많은데요? 다시 세어 보세요.') : tx("I think I'm short some change.", '거스름돈이 모자란 것 같아요.'))
-    if (this.learned.has('cash')) c.mood -= 8
-    this.clearChange()
-    this.sound('error')
+  /** The right money finishes the sale by itself, after a moment to see it land. */
+  private finishCash(dt: number) {
+    if (!this.awaitingChange || this.change !== this.changeDue) { this.settled = 0; return }
+    if ((this.settled += dt) < (this.changeDue ? 0.5 : 1.3)) return
+    this.settled = 0
+    this.completeSale(this.atTill!)
   }
 
   /** Answers someone who asked where a product is. */
@@ -482,7 +488,7 @@ export class Shift {
         if (!this.atTill) return null
         if (!this.power) return dark
         if (!this.allScanned) return { text: tx('Scan everything first', '먼저 모두 스캔하세요'), disabled: true }
-        return this.atTill.pay === 'card' ? { text: tx('Take card payment', '카드 결제하기') } : { text: tx('Paying cash: count out the change', '현금 결제: 거스름돈을 세어 주세요'), disabled: true }
+        return this.atTill.pay === 'card' ? { text: tx('Take card payment', '카드 결제하기') } : { text: this.changeDue ? tx('Paying cash: count out the change', '현금 결제: 거스름돈을 세어 주세요') : tx('Paid in cash, exactly right', '현금 결제: 딱 맞게 받았어요'), disabled: true }
       case 'shelf': {
         if (!this.onSale(a.pid)) return null
         const p = product(a.pid)
@@ -763,6 +769,7 @@ export class Shift {
       const gap = f < 0.3 ? 12 : f < 0.7 ? 18 : 14
       this.spawnIn = gap * (0.7 + this.rng() * 0.6) * (this.upgrades.has('sign') ? 0.8 : 1)
     }
+    this.finishCash(dt)
     this.stepAll(dt)
     const past = this.time - RULES.shiftSeconds
     if (past >= 0 && (this.customers.length === 0 || past > RULES.overtimeSeconds)) {
@@ -1223,9 +1230,18 @@ export class Shift {
   private beginPayment(c: Customer) {
     this.did('scan')
     const total = this.due(c)
-    c.tender = Math.ceil(total / 5000) * 5000
-    if (c.tender % 10000 && this.rng() < 0.4) c.tender += 5000
-    this.say(c, c.pay === 'card' ? tx('Card, please.', '카드로 할게요.') : tx(`Here's ${WON(c.tender)}.`, `여기 ${WON(c.tender)}이요.`))
+    c.tender = this.tenderFor(c, total)
+    this.say(c, c.pay === 'card' ? tx('Card, please.', '카드로 할게요.') : c.tender === total ? tx(`Here's ${WON(total)} exactly.`, `여기 ${WON(total)} 딱 맞게 드릴게요.`) : tx(`Here's ${WON(c.tender)}.`, `여기 ${WON(c.tender)}이요.`))
+  }
+
+  /** Most people have the exact money. The rest hand over something that takes no more than four notes and coins to change. */
+  private tenderFor(c: Customer, total: number): number {
+    // Exact money finishes the sale, so it waits while there is still a free item to mention
+    const deal = !c.reminded && this.missedDeal(c)
+    if (!(deal && this.stock[deal] > 0) && this.rng() < 0.6) return total
+    const coins = total % 1000
+    const easy = [Math.ceil(total / 1000) * 1000, Math.ceil(total / 5000) * 5000, Math.ceil(total / 10000) * 10000, (Math.floor((total - coins) / 5000) + 1) * 5000 + coins]
+    return this.pick(easy.filter((t) => t > total && pieces(t - total) <= 4))
   }
 
   private completeSale(c: Customer) {
@@ -1240,7 +1256,7 @@ export class Shift {
     this.sound('pay')
     this.sound('receipt')
     this.did('pay')
-    if (c.pay === 'cash') this.learn('cash')
+    if (c.pay === 'cash' && c.tender > total) this.learn('cash')
     if (this.tip?.tip.id === 'queue') this.learn('queue')
     this.toast(tx(`+${WON(total)}`, `+${WON(total)}`), 'good')
     if (c.basket.some((i) => i.expired)) {

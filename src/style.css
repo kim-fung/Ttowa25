@@ -483,7 +483,6 @@ button#morning:hover { background: linear-gradient(rgb(13 20 36 / 0.55), transpa
 [data-input='touch'] #receipt .cash .total { font-size: 1rem; }
 [data-input='touch'] #receipt .cash .total [lang] { white-space: nowrap; }
 [data-input='touch'] #receipt .handover [lang] { display: block; line-height: 1.25; }
-[data-input='touch'] #receipt .handover button:first-child { background: var(--persimmon-deep); color: #fff; }
 [data-input='touch'] :is(#talk, #where) { padding: 0.9rem 1.1rem; }
 [data-input='touch'] #talk .line { margin: 0.4rem 0 0.6rem; font-size: 1.05rem; }
 [data-input='touch'] #hud :is(#talk, #where) button { min-height: 2.75rem; }
