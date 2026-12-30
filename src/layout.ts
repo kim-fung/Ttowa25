@@ -24,6 +24,8 @@ export const BASKETS = rect(3.25, 3.75, -0.95, -0.48)
 export const WATER_STACK = rect(4.3, 5.3, 3.95, 4.5)
 export const COUNTER = rect(3.2, 4, -0.4, 4.5)
 export const BACKBAR = rect(5.6, 6, 0, 4)
+/** Stands on the counter by the door. */
+export const STEAMER = rect(3.44, 3.84, 3.87, 4.23)
 export const STATION = rect(-6, -5.3, -1.4, 1.6)
 export const BINS = rect(-6, -5.5, 2.1, 3.1)
 export const WINDOW_BAR = rect(-5.4, -0.5, 4.05, 4.5)
@@ -55,17 +57,20 @@ export const COLLIDERS: Rect[] = [
   rect(0.2, 6.2, -8, -4.7),
 ]
 
-/** `from` is where the first product starts, measured from the shopper's left. The rest of a unit holds everyday goods. */
-export const FIXTURES: Record<Fixture, { rect: Rect; widths: number[]; from: number }> = {
-  cooler: { rect: COOLER, widths: [1.6, 1.6, 1.6, 1.6], from: 0 },
-  fridge: { rect: FRIDGE, widths: [0.65, 0.65, 0.65, 0.65], from: 0 },
-  library: { rect: LIBRARY, widths: [1.752, 1.168], from: 0 },
-  gondolaA: { rect: GONDOLA_A, widths: [1.22, 1.22], from: 2.46 },
-  gondolaB: { rect: GONDOLA_B, widths: [1.225, 1.225, 1.225, 1.225], from: 0 },
-  gondolaC: { rect: GONDOLA_C, widths: [1.225, 1.225, 1.225, 1.225], from: 0 },
-}
-
 const FACE = { street: 0, till: Math.PI / 2, back: Math.PI, left: -Math.PI / 2 }
+
+/** `from` is where the first product starts, measured from the shopper's left, and `turn` is the way the shelf faces. The rest of a unit holds everyday goods. */
+export const FIXTURES: Record<Fixture, { rect: Rect; widths: number[]; from: number; turn: number }> = {
+  cooler: { rect: COOLER, widths: [1.6, 1.6, 1.6, 1.6], from: 0, turn: FACE.street },
+  fridge: { rect: FRIDGE, widths: [0.65, 0.65, 0.65, 0.65], from: 0, turn: FACE.street },
+  library: { rect: LIBRARY, widths: [1.752, 1.168], from: 0, turn: FACE.till },
+  gondolaA: { rect: GONDOLA_A, widths: [1.22, 1.22], from: 2.46, turn: FACE.street },
+  gondolaB: { rect: GONDOLA_B, widths: [1.225, 1.225, 1.225, 1.225], from: 0, turn: FACE.street },
+  gondolaC: { rect: GONDOLA_C, widths: [1.225, 1.225, 1.225, 1.225], from: 0, turn: FACE.street },
+  aisle: { rect: GONDOLA_C, widths: [1.225, 1.225, 1.225], from: 0, turn: FACE.back },
+  rack: { rect: WALL_RACK, widths: [0.5, 0.5, 0.5, 0.5], from: 0, turn: FACE.left },
+  steamer: { rect: STEAMER, widths: [0.36], from: 0, turn: FACE.left },
+}
 
 /** `x` and `z` mark the middle of a section's front edge, and `turn` is the way it faces. */
 export interface Section { fixture: Fixture; x: number; z: number; turn: number; width: number; stand: Spot }
@@ -73,17 +78,25 @@ export interface Section { fixture: Fixture; x: number; z: number; turn: number;
 export const SHELVES = Object.fromEntries(
   (Object.keys(FIXTURES) as Fixture[]).flatMap((fixture) =>
     PRODUCTS.filter((p) => p.fixture === fixture).map((p, i): [string, Section] => {
-      const { rect: r, widths, from } = FIXTURES[fixture]
+      const { rect: r, widths, from, turn } = FIXTURES[fixture]
       const along = from + widths.slice(0, i).reduce((a, b) => a + b, 0) + widths[i] / 2
-      if (fixture === 'library') {
-        const z = r.z1 - along
-        return [p.id, { fixture, x: r.x1, z, turn: FACE.till, width: widths[i], stand: { x: r.x1 + 0.6, z, face: FACE.left } }]
-      }
-      const x = r.x0 + along
-      return [p.id, { fixture, x, z: r.z1, turn: FACE.street, width: widths[i], stand: { x: Math.min(x, 5.4), z: r.z1 + 0.55, face: FACE.back } }]
+      const part = (x: number, z: number, stand: Spot): [string, Section] => [p.id, { fixture, x, z, turn, width: widths[i], stand }]
+      // On the counter, so people stop on the shop side of it
+      if (fixture === 'steamer') return part(r.x0, (r.z0 + r.z1) / 2, { x: COUNTER.x0 - 0.5, z: 3.8, face: FACE.till })
+      if (turn === FACE.till) return part(r.x1, r.z1 - along, { x: r.x1 + 0.6, z: r.z1 - along, face: FACE.left })
+      if (turn === FACE.left) return part(r.x0, r.z0 + along, { x: r.x0 - 0.55, z: r.z0 + along, face: FACE.till })
+      if (turn === FACE.back) return part(r.x1 - along, r.z0, { x: r.x1 - along, z: r.z0 - 0.55, face: FACE.street })
+      return part(r.x0 + along, r.z1, { x: Math.min(r.x0 + along, 5.4), z: r.z1 + 0.55, face: FACE.back })
     }),
   ),
 ) as Record<ProductId, Section>
+
+/** Things nobody can see or reach through: shelf backs, the displays at their ends and the storeroom walls. */
+export const SOLID: (Rect & { top: number })[] = [
+  ...[GONDOLA_A, GONDOLA_B, GONDOLA_C].map((g) => ({ ...g, z0: (g.z0 + g.z1) / 2 - 0.02, z1: (g.z0 + g.z1) / 2 + 0.02, top: 1.54 })),
+  ...ENDS.map((r) => ({ ...r, top: 1.46 })),
+  ...WALLS.filter((w) => w.z1 <= -4.5).map((w) => ({ ...w, top: 3 })),
+]
 
 /** One lit box in the ramyeon library, holding one flavour. */
 export interface Cubby { pid: Noodle; v: number; x: number; y: number; z: number }
@@ -127,6 +140,8 @@ export const SEAT_WAIT: Spot = { x: -0.6, z: 2.9, face: FACE.left }
 
 /** Seats close enough for two people who came together. */
 export const SEAT_PAIRS = [[0, 1], [1, 2], [3, 4], [5, 6]]
+/** Where someone waits for a ramyeon suggestion: beside the library, so they never stand in front of the answer. */
+export const TASTE_SPOT: Spot = { x: -4.45, z: -1.5, face: FACE.till }
 /** Where someone stops to ask for directions. */
 export const ASK_SPOT: Spot = { x: 1.1, z: 2.5, face: FACE.till }
 

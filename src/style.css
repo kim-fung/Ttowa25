@@ -22,7 +22,7 @@ html, body { overscroll-behavior: none; }
 [data-lang='ko'] .t > [lang='en'] { display: none; }
 [data-lang='both'] .t > [lang='ko'] { font-size: 0.88em; opacity: 0.85; }
 [lang='ko'] { word-break: keep-all; }
-[data-lang='both'] :is(#prompt, .bubble, #title h1, #title > p, #title > button, #receipt .deal, #lesson p, #talk .line, #talk .answers, #where, #idcard > p, #intro, #endings p, .panel h2, .panel > p, #highlight, #tomorrow p, #morning, #help li) .t > [lang] { display: block; }
+[data-lang='both'] :is(#prompt, .bubble, #title h1, #title > p, #title > button, #receipt .deal, #lesson p, #wish p:not(.look), #talk .line, #talk .answers, #where, #idcard > p, #intro, #endings p, .panel h2, .panel > p, #highlight, #tomorrow p, #morning, #help li) .t > [lang] { display: block; }
 
 body {
   height: 100dvh;
@@ -114,6 +114,19 @@ body:not([data-screen='playing'], [data-screen='pause']) #hud, body:not([data-sc
 #lesson p:first-child { margin-top: 0; }
 #lesson kbd { background: var(--ink); color: var(--cream); }
 
+#wish {
+  width: min(23rem, 46vw);
+  padding: 0.7rem 1.1rem 0.8rem;
+  border-radius: 6px;
+  background: var(--paper);
+  line-height: 1.35;
+}
+#wish .look { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.5rem; margin-top: 0.35rem; }
+#wish .look > span { color: var(--ink-soft); }
+#wish .look [lang] { white-space: nowrap; }
+#wish .look strong { font: 400 1.35rem/1.2 var(--display); color: var(--persimmon-deep); }
+#wish .how { margin-top: 0.35rem; font-size: 0.9rem; }
+
 #intro {
   position: absolute;
   top: 17%;
@@ -127,7 +140,7 @@ body:not([data-screen='playing'], [data-screen='pause']) #hud, body:not([data-sc
   transform: translateX(-50%);
   animation: intro 7s ease both;
 }
-#hud:has(#intro:not([hidden])) :is(#lesson, #alerts) { visibility: hidden; }
+#hud:has(#intro:not([hidden])) :is(#wish, #lesson, #alerts) { visibility: hidden; }
 #intro h2 { font: 400 1.9rem/1.2 var(--display); color: var(--moon); }
 #intro p { margin-top: 0.4rem; text-wrap: balance; }
 @keyframes intro { 0%, 100% { opacity: 0; } 7%, 90% { opacity: 1; } }
@@ -469,8 +482,9 @@ button#morning:hover { background: linear-gradient(rgb(13 20 36 / 0.55), transpa
 [data-input='touch'] #status dt { font-size: 0.68rem; }
 [data-input='touch'] #notes { top: calc(var(--top) + 3.6rem); }
 [data-input='touch'] #alerts li { max-width: calc(100vw - 1.5rem); font-size: 0.8rem; line-height: 1.35; }
-[data-input='touch'] #alerts li:nth-child(n + 4), [data-input='touch'] #lesson:not([hidden]) + #alerts li:nth-child(n + 2) { display: none; }
+[data-input='touch'] #alerts li:nth-child(n + 4), [data-input='touch'] #notes:has(:is(#wish, #lesson):not([hidden])) #alerts li:nth-child(n + 2) { display: none; }
 [data-input='touch'] #lesson { width: min(19rem, 58vw); padding: 0.7rem 0.9rem; font-size: 0.88rem; }
+[data-input='touch'] #wish { width: min(19rem, 72vw); padding: 0.5rem 0.9rem 0.6rem; font-size: 0.88rem; }
 [data-input='touch'] #lesson button { min-height: 2.75rem; margin-bottom: -0.6rem; text-decoration: underline; text-underline-offset: 0.2em; }
 [data-input='touch'] #receipt { right: calc(var(--right) + 3.5rem); width: min(17rem, 60vw); padding: 0.6rem 0.8rem 0.5rem; font-size: 0.82rem; }
 [data-input='touch'] #receipt h2 { font-size: 1.1rem; }

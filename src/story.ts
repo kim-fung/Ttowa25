@@ -277,7 +277,7 @@ export interface Season { title: Text; intro: Text; wants: ProductId[]; hello: T
 export const SEASONS: Record<SeasonId, Season> = {
   spring: {
     title: tx('Cherry blossom', '벚꽃'), intro: tx('Petals blow in every time the door opens. Nobody wants to go home yet.', '문이 열릴 때마다 꽃잎이 들어온다. 다들 아직 집에 가기 싫은가 보다.'), patience: 1.15,
-    wants: ['kimbap', 'beer', 'tea', 'sandwich'], hello: [tx('Is there a petal on my face?', '제 얼굴에 꽃잎 붙었어요?'), tx('We walked the whole stream. My feet are finished.', '벚꽃길을 다 걸었어요. 발이 없어진 것 같아요.')],
+    wants: ['kimbap', 'beer', 'tea', 'sandwich', 'berry'], hello: [tx('Is there a petal on my face?', '제 얼굴에 꽃잎 붙었어요?'), tx('We walked the whole stream. My feet are finished.', '벚꽃길을 다 걸었어요. 발이 없어진 것 같아요.')],
   },
   heat: {
     title: tx('Tropical night', '열대야'), intro: tx('Still 28 degrees at midnight. Keep the drinks fridge full, because tempers are short.', '자정인데도 28도. 음료 냉장고를 가득 채우세요. 다들 예민하니까.'), patience: 0.85,
@@ -285,15 +285,15 @@ export const SEASONS: Record<SeasonId, Season> = {
   },
   chuseok: {
     title: tx('Chuseok moon', '한가위 보름달'), intro: tx('The street is empty and the moon is enormous. The people who come in tonight have nowhere to hurry to.', '거리는 텅 비었고 달은 아주 크다. 오늘 오는 사람들은 서두를 곳이 없다.'), patience: 1.3,
-    wants: ['dosirak', 'yakgwa', 'soju', 'tea', 'dosirak'], hello: [tx('Everyone asked when I am getting married. So I am here.', '다들 언제 결혼하냐고 해서 여기로 왔어요.'), tx('Happy Chuseok. You did not go home either?', '추석 잘 보내세요. 알바님도 집에 못 가셨어요?')],
+    wants: ['dosirak', 'yakgwa', 'soju', 'tea', 'dosirak', 'ginseng'], hello: [tx('Everyone asked when I am getting married. So I am here.', '다들 언제 결혼하냐고 해서 여기로 왔어요.'), tx('Happy Chuseok. You did not go home either?', '추석 잘 보내세요. 알바님도 집에 못 가셨어요?')],
   },
   exam: {
     title: tx('The night before the exam', '수능 전날'), intro: tx('Tomorrow the planes stop for the listening test. Tonight the students cannot sleep.', '내일은 듣기 평가 때 비행기도 멈춘다. 오늘 밤 학생들은 잠이 오지 않는다.'), patience: 0.95,
-    wants: ['choco', 'coffee', 'kimbap', 'milk', 'warmer'], hello: [tx('No seaweed soup, please. I might slip.', '미역은 안 돼요. 미끄러지면 어떡해요.'), tx('Something sticky, so the answers stick.', '찹쌀떡 같은 거 있어요? 찰싹 붙게요.')],
+    wants: ['choco', 'coffee', 'kimbap', 'milk', 'warmer', 'vitamin'], hello: [tx('No seaweed soup, please. I might slip.', '미역은 안 돼요. 미끄러지면 어떡해요.'), tx('Something sticky, so the answers stick.', '찹쌀떡 같은 거 있어요? 찰싹 붙게요.')],
   },
   snow: {
     title: tx('First snow', '첫눈'), intro: tx('It started at ten. By midnight the whole road is quiet and everybody wants something hot.', '열 시부터 내리기 시작했다. 자정이면 길은 조용해지고 다들 따뜻한 걸 찾는다.'), patience: 1.2,
-    wants: ['ramyeon', 'cup', 'warmer', 'ramyeon', 'coffee'], hello: [tx('Did you see? It is snowing!', '봤어요? 눈 와요!'), tx('I promised someone we would meet on the first snow.', '첫눈 오면 만나기로 한 사람이 있는데요.')],
+    wants: ['ramyeon', 'cup', 'warmer', 'ramyeon', 'coffee', 'steamed'], hello: [tx('Did you see? It is snowing!', '봤어요? 눈 와요!'), tx('I promised someone we would meet on the first snow.', '첫눈 오면 만나기로 한 사람이 있는데요.')],
   },
   christmas: {
     title: tx('Christmas Eve', '크리스마스이브'), intro: tx('The cakes across the road sold out at eight. You are the last hope for dessert.', '길 건너 케이크는 여덟 시에 다 팔렸다. 이제 디저트는 이 가게뿐.'), patience: 1.1,

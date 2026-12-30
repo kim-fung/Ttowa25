@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { BOOK_REWARDS, BORN_BY, CASH_KEYS, CUSTOMERS, DECOR, FLAVOURS, FRESH, LOCKED, PRODUCTS, RULES, UPGRADES, WISHES, product, type ProductId } from './data'
+import { BOOK_REWARDS, BORN_BY, CASH_KEYS, CUSTOMERS, DECOR, FLAVOURS, FRESH, LOCKED, PRODUCTS, RULES, UPGRADES, WISHES, areaOf, named, type ProductId } from './data'
 import { KEEPSAKES, REMARKS, forecast, keepsakes } from './extras'
 import { Shift, pieces, type Customer, type ShiftOptions } from './game'
-import { ASK_SPOT, BREAKER, BURNERS, CAT, COOK_WAIT, CRATES, CUBBIES, CUBBY, DROPOFF, PLAYER_START, PUDDLES, QUEUE, SEATS, SEAT_WAIT, SHELVES, STATION, STREET, blocked, findPath } from './layout'
+import { ASK_SPOT, TASTE_SPOT, BREAKER, BURNERS, CAT, COOK_WAIT, CRATES, CUBBIES, CUBBY, DROPOFF, PLAYER_START, PUDDLES, QUEUE, SEATS, SEAT_WAIT, SHELVES, SOLID, STATION, STREET, blocked, findPath } from './layout'
 import { afterShift, arrange, buy, ending, newSave, parseSave, perks } from './save'
 import { CHAPTER_ONE, NIGHTS, REGULARS, SEASONS, TUTORIAL, type Night, type RegularId } from './story'
 import { TIPS, type TipId } from './tips'
@@ -32,7 +32,7 @@ function customerAtTill(s: Shift, plan: ProductId[], extra: Parameters<Shift['sp
 const scanAll = (s: Shift) => s.atTill!.basket.forEach((_, i) => s.perform({ t: 'item', i }))
 
 describe('store layout', () => {
-  const spots = [...Object.values(SHELVES).map((s) => s.stand), ...QUEUE, ...BURNERS, COOK_WAIT, ...SEATS, SEAT_WAIT, ASK_SPOT]
+  const spots = [...Object.values(SHELVES).map((s) => s.stand), ...QUEUE, ...BURNERS, COOK_WAIT, ...SEATS, SEAT_WAIT, ASK_SPOT, TASTE_SPOT]
 
   it('lets customers walk from both street ends to every spot and back', () => {
     for (const street of STREET) for (const spot of spots) {
@@ -47,6 +47,24 @@ describe('store layout', () => {
       const near = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => ({ x: p.x + Math.cos((i * Math.PI) / 4), z: p.z + Math.sin((i * Math.PI) / 4) })).filter((q) => !blocked(q.x, q.z, 0.26))
       expect(near.length, JSON.stringify(p)).toBeGreaterThan(0)
       expect(findPath(PLAYER_START, near[0])).not.toBeNull()
+    }
+  })
+})
+
+describe('shelves', () => {
+  it('have room for every product, with nothing sold from two places at once', () => {
+    const at = PRODUCTS.map((p) => SHELVES[p.id])
+    for (const s of at) expect(s.width).toBeGreaterThan(0)
+    for (const [i, a] of at.entries()) for (const b of at.slice(i + 1)) if (a.fixture === b.fixture) expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan((a.width + b.width) / 2 - 0.01)
+  })
+
+  it('are solid behind the goods, so nothing can be used through them', () => {
+    for (const p of PRODUCTS) {
+      const s = SHELVES[p.id]
+      if (!s.fixture.startsWith('gondola') && s.fixture !== 'aisle') continue
+      // From the shelf's edge to the far side of its unit
+      const far = s.z - Math.cos(s.turn) * 0.7
+      expect(SOLID.some((r) => s.x > r.x0 && s.x < r.x1 && r.z0 > Math.min(s.z, far) && r.z1 < Math.max(s.z, far)), p.id).toBe(true)
     }
   })
 })
@@ -605,7 +623,7 @@ function clerk(s: Shift) {
   }
   const lost = s.customers.find((x) => x.phase === 'lost' && !x.moving && x.care < 2)
   if (lost && s.stock.milk > 0) return s.perform({ t: 'cust', id: lost.id })
-  if (s.choice) return s.direct(s.choice.options.indexOf(product(s.choice.pid).fixture))
+  if (s.choice) return s.direct(s.choice.options.indexOf(areaOf(s.choice.pid)))
   const puzzled = s.customers.find((x) => ['where', 'asleep'].includes(x.phase) && !x.moving)
   if (puzzled) return s.perform({ t: 'cust', id: puzzled.id })
   const fits = s.asker ? FLAVOURS.filter((x) => s.asker!.wish!.test(x) && s.stock[x.pid] > 0) : []
@@ -850,6 +868,10 @@ describe('the ramyeon library', () => {
     expect(FLAVOURS).toHaveLength(18)
   })
 
+  it('keeps whoever is asking out of the way of the shelves', () => {
+    for (const c of CUBBIES) expect(Math.hypot(TASTE_SPOT.x - c.x, TASTE_SPOT.z - c.z)).toBeGreaterThan(1)
+  })
+
   it('stands beside the ramyeon machines, never above them', () => {
     for (const c of CUBBIES) expect(c.z + CUBBY.w / 2).toBeLessThan(STATION.z0)
   })
@@ -881,17 +903,74 @@ describe('the ramyeon library', () => {
     expect(s.stock.ramyeon).toBe(RULES.startStock)
   })
 
-  it('lets them settle after two misses or a long wait', () => {
+  it('says what was wrong and points at a good answer, then lets them settle after three misses or a long wait', () => {
     const { s, c } = asking(32)
+    expect(s.target).toBeNull()
+    // Looking at them explains the job and does nothing
+    expect(s.describe({ t: 'cust', id: c.id })).toMatchObject({ disabled: true, text: { en: expect.stringContaining('4 peppers') } })
+    s.perform({ t: 'cust', id: c.id })
+    expect(c.tries).toBe(0)
+    s.perform({ t: 'flavour', pid: 'ramyeon', v: 1 })
+    expect(s.asker).toBe(c)
+    expect(c.speech?.en).toContain('More peppers')
+    const hint = s.target
+    expect(hint?.t === 'flavour' && WISHES[3].test(FLAVOURS.find((f) => f.pid === hint.pid && f.v === hint.v)!)).toBe(true)
     s.perform({ t: 'flavour', pid: 'ramyeon', v: 1 })
     expect(s.asker).toBe(c)
     s.perform({ t: 'flavour', pid: 'ramyeon', v: 1 })
     expect(s.asker).toBeNull()
+    run(s, 15, () => c.basket.length > 0)
     expect(c.basket).toHaveLength(1)
     const late = asking(33)
     run(late.s, RULES.askSeconds + 1, () => !late.s.asker)
+    run(late.s, 15, () => late.c.basket.length > 0)
     expect(late.c.basket).toHaveLength(1)
     expect(late.s.found).toEqual([])
+  })
+
+  it('takes a good answer after a miss', () => {
+    const { s, c } = asking(35)
+    s.perform({ t: 'flavour', pid: 'ramyeon', v: 1 })
+    s.perform(s.target!)
+    expect(s.asker).toBeNull()
+    expect(s.stats.helped).toBe(1)
+    expect(WISHES[3].test(FLAVOURS.find((f) => f.pid === c.basket[0].pid && f.v === c.basket[0].v)!)).toBe(true)
+  })
+
+  it('has one person ask at a time, so an answer always reaches whoever it is for', () => {
+    const s = idle(36)
+    const pair = [0, 1].map((i) => {
+      const c = s.spawn({ type: CUSTOMERS[2], plan: ['ramyeon'], pay: 'card' })
+      c.wish = WISHES[i ? 3 : 0]
+      return c
+    })
+    let most = 0
+    const asked: Customer[] = []
+    run(s, 80, () => {
+      most = Math.max(most, s.customers.filter((c) => c.phase === 'ask' && !c.moving).length)
+      const c = s.asker
+      if (c && c.speech) {
+        asked.push(c)
+        const f = s.fitting(c)[0]
+        s.perform({ t: 'flavour', pid: f.pid, v: f.v })
+        expect(c.basket).toMatchObject([{ pid: f.pid, v: f.v }])
+      }
+      return asked.length === 2
+    })
+    expect(most).toBe(1)
+    expect(new Set(asked)).toEqual(new Set(pair))
+  })
+
+  it('never leaves someone asking for flavours that have sold out', () => {
+    const { s, c } = asking(37)
+    s.stock.ramyeon = s.stock.cup = 0
+    run(s, 1)
+    expect(s.asker).toBeNull()
+    expect(s.customers).toContain(c)
+  })
+
+  it('explains every miss, for wishes and for flavours asked for by name', () => {
+    for (const w of [...WISHES, ...FLAVOURS.map(named)]) for (const f of FLAVOURS) if (!w.test(f)) for (const l of ['en', 'ko'] as const) expect(w.miss(f)[l].length).toBeGreaterThan(3)
   })
 
   it('pays out when the book reaches a milestone', () => {

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import type { Art, Pack, Product, Variant } from './data'
+import { FLAVOURS, TASTES, type Art, type Pack, type Product, type Variant } from './data'
 import { canvasTexture, creases, lottery, shade, text, type Draw } from './paint'
 
 export interface PackModel {
@@ -123,6 +123,29 @@ function picture(g: G, art: Art, x: number, y: number, r: number, v: Variant) {
       g.fillStyle = '#5a3019'; g.beginPath(); g.ellipse(0, 0, r * 0.26, r * 0.17, 0, 0, 7); g.fill()
       g.strokeStyle = '#24100a'; g.lineWidth = r * 0.04; g.beginPath(); g.moveTo(-r * 0.22, 0); g.quadraticCurveTo(0, r * 0.1, r * 0.22, 0); g.stroke(); g.restore()
     }
+  } else if (art === 'citrus') {
+    for (const [s, c] of [[0.86, '#f08a1c'], [0.76, '#fff0cf'], [0.7, '#fbb034']] as const) { g.fillStyle = c; g.beginPath(); g.arc(x, y, r * s, 0, 7); g.fill() }
+    g.strokeStyle = '#fff0cf'; g.lineWidth = r * 0.07
+    for (let i = 0; i < 8; i++) { g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos((i * Math.PI) / 4) * r * 0.7, y + Math.sin((i * Math.PI) / 4) * r * 0.7); g.stroke() }
+  } else if (art === 'root') {
+    g.strokeStyle = '#b5763a'; g.lineCap = 'round'
+    for (const [dx, dy, bend, width] of [[0, 0.85, 0, 0.34], [-0.5, 0.75, -0.1, 0.2], [0.5, 0.72, 0.12, 0.2], [-0.72, 0.1, 0.1, 0.13], [0.7, 0.05, -0.1, 0.13]]) {
+      g.lineWidth = r * width; g.beginPath(); g.moveTo(x, y - r * 0.42); g.quadraticCurveTo(x + r * (dx * 0.4 + bend), y + r * dy * 0.4, x + r * dx, y + r * dy); g.stroke()
+    }
+    g.strokeStyle = '#8a5222'; g.lineWidth = r * 0.03
+    for (let i = 0; i < 4; i++) { g.beginPath(); g.moveTo(x - r * 0.13, y - r * (0.32 - i * 0.16)); g.lineTo(x + r * 0.1, y - r * (0.3 - i * 0.16)); g.stroke() }
+    g.fillStyle = '#3f8f3a'
+    for (const a of [-0.7, 0, 0.7]) { g.save(); g.translate(x, y - r * 0.55); g.rotate(a); g.beginPath(); g.ellipse(0, -r * 0.24, r * 0.12, r * 0.26, 0, 0, 7); g.fill(); g.restore() }
+  } else if (art === 'candy') {
+    for (const [dx, dy, a] of [[-0.3, -0.3, 0.4], [0.36, 0, -0.5], [-0.25, 0.42, -0.1]]) {
+      g.save(); g.translate(x + dx * r, y + dy * r); g.rotate(a)
+      g.fillStyle = shade(v.color, -0.1)
+      for (const s of [-1, 1]) { g.beginPath(); g.moveTo(s * r * 0.24, 0); g.lineTo(s * r * 0.52, -r * 0.2); g.lineTo(s * r * 0.52, r * 0.2); g.fill() }
+      g.fillStyle = shade(v.color, 0.12); g.beginPath(); g.arc(0, 0, r * 0.29, 0, 7); g.fill()
+      g.strokeStyle = '#ffffff'; g.lineWidth = r * 0.07
+      for (let i = 0; i < 3; i++) { g.beginPath(); g.arc(0, 0, r * 0.17, i * 2.1, i * 2.1 + 1.1); g.stroke() }
+      g.restore()
+    }
   } else if (art === 'barley' || art === 'hops') {
     g.fillStyle = art === 'hops' ? v.accent : '#d79a34'
     for (const s of [-1, 1]) for (let i = 0; i < 6; i++) {
@@ -160,6 +183,13 @@ const badge = (g: G, x: number, y: number, r: number, s: string, bg: string, ink
   text(g, s, x, y, r * 0.86, ink, { max: r * 1.7 })
 }
 
+/** The stamp on a pouch. On ramyeon it has to agree with the shelf label. */
+function stamp(p: Product, v: Variant): string {
+  const f = p.art === 'noodles' && FLAVOURS.find((f) => f.name.ko === v.ko)
+  if (f) return f.spice > 2 ? '매운맛' : f.tastes.length ? TASTES[f.tastes[0]].ko : '순한맛'
+  return p.art === 'gummy' ? '쫀득' : '바삭'
+}
+
 /* ---------- Pack faces ---------- */
 
 const pouchFace = (p: Product, v: Variant): Draw => (g, w, h) => {
@@ -174,9 +204,9 @@ const pouchFace = (p: Product, v: Variant): Draw => (g, w, h) => {
   g.fillStyle = glowing; g.globalAlpha = 0.75; g.fillRect(0, h * 0.36, w, h * 0.6); g.globalAlpha = 1
   picture(g, p.art, w / 2, h * 0.68, w * 0.36, v)
   text(g, v.ko, w / 2, h * 0.235, w * 0.25, v.accent, { max: w * 0.86, stroke: shade(v.color, -0.55), strokeWidth: w * 0.045, shadow: 'rgba(0,0,0,.45)' })
-  text(g, `${v.en} ${p.name.toLowerCase()}`, w / 2, h * 0.36, w * 0.078, '#fff', { max: w * 0.8, shadow: 'rgba(0,0,0,.5)' })
+  text(g, p.name.startsWith(v.en) ? p.name : `${v.en} ${p.name.toLowerCase()}`, w / 2, h * 0.36, w * 0.078, '#fff', { max: w * 0.8, shadow: 'rgba(0,0,0,.5)' })
   text(g, '또와 TTOWA', w * 0.09, h * 0.1, w * 0.062, '#fff', { align: 'left' })
-  badge(g, w * 0.85, h * 0.45, w * 0.085, p.art === 'noodles' ? '매운맛' : '바삭', v.accent, shade(v.color, -0.4))
+  badge(g, w * 0.85, h * 0.45, w * 0.085, stamp(p, v), v.accent, shade(v.color, -0.4))
   text(g, p.art === 'noodles' ? '120 g · 505 kcal' : '90 g · 455 kcal', w * 0.92, h * 0.9, w * 0.05, '#fff', { align: 'right' })
   smallPrint(g, w * 0.07, h * 0.89, w * 0.32, 3, 'rgba(255,255,255,.65)')
   for (const y of [0, h * 0.955]) {
@@ -255,7 +285,7 @@ const film = creases()
 const SIZE: Record<Pack, [number, number, number, number]> = {
   onigiri: [0.115, 0.105, 0.05, 0.12], tray: [0.24, 0.055, 0.17, 0.5], wedge: [0.125, 0.125, 0.07, 0], milk: [0.078, 0.112, 0.078, 0],
   can: [0.06, 0.125, 0.06, 0], tallcan: [0.068, 0.168, 0.068, 0], pet: [0.066, 0.225, 0.066, 0], soju: [0.068, 0.215, 0.068, 0],
-  pouch: [0.165, 0.2, 0.06, 0.1], cup: [0.108, 0.098, 0.108, 0], carton: [0.17, 0.12, 0.075, 0], bun: [0.15, 0.11, 0.075, 0.2], flat: [0.15, 0.12, 0.05, 0.12],
+  pouch: [0.165, 0.2, 0.06, 0.1], cup: [0.108, 0.098, 0.108, 0], carton: [0.17, 0.12, 0.075, 0], bun: [0.15, 0.11, 0.075, 0.2], flat: [0.15, 0.12, 0.05, 0.12], steamed: [0.1, 0.062, 0.1, 0],
 }
 
 function geometry(pack: Pack, shelf: boolean): THREE.BufferGeometry {
@@ -280,6 +310,7 @@ function geometry(pack: Pack, shelf: boolean): THREE.BufferGeometry {
     case 'can': case 'tallcan': { const r = w / 2; return shelf ? lathe([[r, 0], [r, h - 0.012], [r * 0.84, h], [0, h - 0.003]], 11) : lathe([[0, 0.004], [r * 0.8, 0], [r, 0.008], [r, h - 0.012], [r * 0.84, h - 0.002], [r * 0.84, h], [r * 0.76, h - 0.004], [0, h - 0.004]], 20) }
     case 'pet': return shelf ? lathe([[0.031, 0], [0.031, 0.15], [0.014, 0.196], [0.016, 0.222], [0, 0.225]], 9) : lathe([[0, 0], [0.028, 0], [0.032, 0.006], [0.032, 0.06], [0.03, 0.064], [0.03, 0.135], [0.032, 0.14], [0.03, 0.165], [0.014, 0.195], [0.0135, 0.2], [0.016, 0.201], [0.016, 0.222], [0, 0.225]], 18)
     case 'soju': return shelf ? lathe([[0.033, 0], [0.032, 0.13], [0.013, 0.17], [0.0145, 0.214], [0, 0.215]], 9) : lathe([[0, 0], [0.031, 0], [0.033, 0.004], [0.033, 0.12], [0.03, 0.138], [0.014, 0.168], [0.012, 0.2], [0.0145, 0.201], [0.0145, 0.214], [0, 0.215]], 18)
+    case 'steamed': return shelf ? lathe([[0.044, 0], [0.05, 0.018], [0.04, 0.045], [0, 0.062]], 11) : lathe([[0, 0], [0.044, 0], [0.049, 0.008], [0.05, 0.02], [0.047, 0.034], [0.038, 0.048], [0.024, 0.057], [0.009, 0.061], [0, 0.062]], 24)
     case 'cup': return shelf ? lathe([[0.039, 0], [0.051, 0.088], [0.054, 0.095], [0, 0.098]], 12) : lathe([[0, 0], [0.038, 0], [0.04, 0.003], [0.051, 0.088], [0.054, 0.09], [0.054, 0.096], [0, 0.098]], 24)
   }
 }
@@ -299,6 +330,13 @@ function face(p: Product, v: Variant): { draw: Draw; w: number; h: number } {
       wrap(p, v, { band: true })(g, w, h)
       const lid = g.createLinearGradient(0, 0, w, 0); lid.addColorStop(0, '#f4efe4'); lid.addColorStop(0.5, '#fff'); lid.addColorStop(1, '#e6e0d4')
       g.fillStyle = lid; g.fillRect(0, 0, w, h * 0.09)
+    } }
+    // A soft white bun on a square of paper, with a dab of colour for the filling
+    case 'steamed': return { w: 128, h: 128, draw: (g, w, h) => {
+      const bg = g.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, shade(v.color, 0.2)); bg.addColorStop(0.75, v.color); bg.addColorStop(1, shade(v.color, -0.16))
+      g.fillStyle = bg; g.fillRect(0, 0, w, h)
+      g.fillStyle = v.accent; g.globalAlpha = 0.85; g.fillRect(0, 0, w, h * 0.05); g.globalAlpha = 1
+      g.fillStyle = '#e6d3a8'; g.fillRect(0, h * 0.93, w, h * 0.07)
     } }
     case 'can': return { w: 512, h: 300, draw: wrap(p, v, { metal: true, band: true }) }
     case 'tallcan': return { w: 512, h: 384, draw: wrap(p, v, { metal: true, band: true }) }
@@ -374,11 +412,13 @@ function face(p: Product, v: Variant): { draw: Draw; w: number; h: number } {
     case 'carton': case 'flat': return { w: 512, h: 512, draw: boxAtlas(
       (g, w, h) => {
         const bg = g.createLinearGradient(0, 0, w, h); bg.addColorStop(0, shade(v.color, 0.14)); bg.addColorStop(1, shade(v.color, -0.22)); g.fillStyle = bg; g.fillRect(0, 0, w, h)
-        g.fillStyle = v.accent; g.beginPath(); g.ellipse(w * 0.72, h * 0.72, w * 0.36, h * 0.38, 0, 0, 7); g.fill()
-        picture(g, p.art, w * 0.72, h * 0.72, w * 0.21, v)
+        g.fillStyle = v.accent
+        if (p.art === 'none') for (const [y, t] of [[0.6, 0.03], [0.66, 0.2], [0.89, 0.03]]) g.fillRect(w * 0.42, h * y, w * 0.58, h * t)
+        else { g.beginPath(); g.ellipse(w * 0.72, h * 0.72, w * 0.36, h * 0.38, 0, 0, 7); g.fill() }
+        picture(g, p.art, w * 0.72, h * 0.72, w * (p.art === 'citrus' || p.art === 'root' || p.art === 'candy' ? 0.17 : 0.21), v)
         text(g, v.ko, w * 0.06, h * 0.24, h * 0.27, v.accent, { align: 'left', max: w * 0.86, stroke: shade(v.color, -0.5), strokeWidth: 8 })
         text(g, v.en, w * 0.07, h * 0.47, h * 0.1, '#fff', { align: 'left', max: w * 0.4 })
-        text(g, p.pack === 'carton' ? '6개입' : '전장 5매', w * 0.07, h * 0.8, h * 0.11, v.accent, { align: 'left', max: w * 0.3 })
+        text(g, p.art === 'seaweed' ? '전장 5매' : p.pack === 'carton' ? '6개입' : '1개입', w * 0.07, h * 0.8, h * 0.11, v.accent, { align: 'left', max: w * 0.3 })
       },
       (g, w, h) => { g.fillStyle = shade(v.color, -0.1); g.fillRect(0, 0, w, h); smallPrint(g, w * 0.1, h * 0.12, w * 0.8, 16, 'rgba(255,255,255,.55)'); barcode(g, w * 0.14, h * 0.66, w * 0.72, h * 0.24) },
       (g, w, h) => { g.fillStyle = shade(v.color, 0.08); g.fillRect(0, 0, w, h); text(g, v.ko, w / 2, h / 2, h * 0.4, v.accent, { max: w * 0.8 }) }) }
@@ -387,11 +427,11 @@ function face(p: Product, v: Variant): { draw: Draw; w: number; h: number } {
 
 const FINISH: Record<Pack, [roughness: number, metalness: number, creased: number]> = {
   onigiri: [0.22, 0, 0.35], tray: [0.2, 0, 0], wedge: [0.2, 0, 0.25], milk: [0.38, 0, 0], can: [0.28, 0.45, 0], tallcan: [0.26, 0.5, 0], pet: [0.14, 0, 0], soju: [0.08, 0, 0],
-  pouch: [0.36, 0, 0.8], cup: [0.5, 0, 0], carton: [0.42, 0, 0], bun: [0.2, 0, 0.7], flat: [0.36, 0.05, 0.15],
+  pouch: [0.36, 0, 0.8], cup: [0.5, 0, 0], carton: [0.42, 0, 0], bun: [0.2, 0, 0.7], flat: [0.36, 0.05, 0.15], steamed: [0.62, 0, 0],
 }
 
 /** Real packs look small from a standing eye height, so everything is drawn a touch oversized. */
-const SCALE: Partial<Record<Pack, number>> = { onigiri: 1.32, wedge: 1.35, milk: 1.35, tray: 1.12, can: 1.12, tallcan: 1.08, pouch: 1.2, cup: 1.28, carton: 1.2, bun: 1.3, flat: 1.3 }
+const SCALE: Partial<Record<Pack, number>> = { onigiri: 1.32, wedge: 1.35, milk: 1.35, tray: 1.12, can: 1.12, tallcan: 1.08, pouch: 1.2, cup: 1.28, carton: 1.2, bun: 1.3, flat: 1.3, steamed: 1.1 }
 
 const shapes = new Map<Pack, [full: THREE.BufferGeometry, shelf: THREE.BufferGeometry]>()
 

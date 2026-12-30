@@ -215,7 +215,7 @@ export function buildStreet(scene: THREE.Scene, m: Materials, calm: boolean): St
 
   /* Posters on the glass */
   const POSTERS: [string, string, string, string, string][] = [
-    ['1+1', '오늘의 행사', "Today's deals", '#c22a1f', '#ffe45c'], ['라면', '끓여 드세요', 'Cook it here', '#b8471a', '#fff1cf'], ['택배', '24시간 접수', 'Parcels, 24 h', '#23598f', '#ffffff'], ['호빵', '따끈따끈', 'Hot steamed buns', '#7a3e1c', '#ffe9c4'],
+    ['1+1', '오늘의 행사', "Today's deals", '#c22a1f', '#ffe45c'], ['라면', '끓여 드세요', 'Cook it here', '#b8471a', '#fff1cf'], ['택배', '24시간 접수', 'Parcels, 24 h', '#23598f', '#ffffff'], ['찐빵', '따끈따끈', 'Hot steamed buns', '#7a3e1c', '#ffe9c4'],
   ]
   ;[4.95, 5.55, 3.3, -5.65].forEach((x, i) => sign(print, 0.52, 0.72, 230, poster(...POSTERS[i]), x, i === 3 ? 1.8 : 1.55, 4.625))
   sign(print, 2.4, 0.32, 620, (g, w, h) => { g.fillStyle = PALETTE.persimmon; g.fillRect(0, 0, w, h); text(g, '야간 근무자 있음 · Night staff on duty', w / 2, h * 0.53, h * 0.5, '#fff', { max: w * 0.94 }) }, -2.9, 0.68, 4.625)

@@ -371,9 +371,16 @@ async function boot() {
   function aim(point = finger?.at ?? centre): { action: Action; prompt: Prompt } | null {
     raycaster.setFromCamera(point, camera)
     let info: { action: Action; prompt: Prompt } | null = null
+    let someone = false
     for (const hit of raycaster.intersectObjects(world.activeTargets(), true)) {
       const action = hit.object.userData.action as Action | undefined
-      const prompt = action && shift.describe(action)
+      // Anything without a job is part of the building, and hides whatever is behind it
+      if (!action) break
+      if (!world.faces(hit.object, raycaster.ray.direction)) continue
+      // A suggestion has to be a ramyeon in plain view, never one behind somebody
+      if (action.t === 'cust') someone = true
+      const prompt = shift.describe(action)
+      if (prompt && someone && action.t === 'flavour') break
       if (prompt && !prompt.disabled) return { action, prompt }
       if (prompt) info ??= { action, prompt }
     }

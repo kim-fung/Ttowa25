@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { Builder } from './build'
-import { BORN_BY, FLAVOURS, PRODUCTS, RULES, type Product } from './data'
+import { BORN_BY, FLAVOURS, PRODUCTS, RULES, TASTES, type Product } from './data'
 import {
   BASKETS, BINS, BREAKER, BURNERS, COOLER, COUNTER, CUBBIES, CUBBY, CUP_TABLE, DOOR, DROPOFF, ENDS, FREEZER, FRIDGE, GONDOLA_A, GONDOLA_B, GONDOLA_C, LIBRARY, RACK, SEATS, STATION, WALLS,
   WALL_RACK, WATER_STACK, WINDOW_BAR,
@@ -225,19 +225,27 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
     for (let c = 0; c <= columns; c++) b.box(gloss, cream, 0.022, top - foot, 0.36, -half + c * CUBBY.w, (top + foot) / 2, -0.178)
   })
   library(5, TIERS.library, (LIBRARY.z0 + LIBRARY.z1) / 2, 0)
-  // Every flavour is labelled with its name and how spicy it is
-  const labels = new Map(FLAVOURS.map((f) => [f.id, m.inside.notes.sign(0.5, 0.044, 400, (g, w, h) => {
+  // Every flavour is labelled with its name, taste and how spicy it is, because that is what people ask for
+  const TINT = { creamy: '#f7b7c8', sea: '#9fd0ea', rich: '#e8c48a', saucy: '#5a3a2a' }
+  const labels = new Map(FLAVOURS.map((f) => [f.id, m.inside.notes.sign(0.55, 0.056, 480, (g, w, h) => {
     g.fillStyle = f.spice > 3 ? '#1d1a19' : '#fffaf0'
     g.fillRect(0, 0, w, h)
     const ink = f.spice > 3 ? '#fff3dc' : '#22304f'
-    text(g, f.name.ko, w * 0.02, h * 0.54, h * 0.84, ink, { align: 'left', max: w * 0.34 })
-    text(g, f.name.en, w * 0.38, h * 0.56, h * 0.6, ink, { align: 'left', max: w * 0.36 })
+    text(g, f.name.ko, w * 0.02, h * 0.54, h * 0.74, ink, { align: 'left', max: w * 0.29 })
+    text(g, f.name.en, w * 0.325, h * 0.56, h * 0.48, ink, { align: 'left', max: w * 0.24 })
+    for (const t of f.tastes) {
+      g.fillStyle = TINT[t]
+      g.beginPath(); g.roundRect(w * 0.58, h * 0.08, w * 0.195, h * 0.84, h * 0.14); g.fill()
+      const on = t === 'saucy' ? '#fff3dc' : '#22304f'
+      text(g, TASTES[t].ko, w * 0.6775, h * 0.36, h * 0.46, on, { max: w * 0.18 })
+      text(g, TASTES[t].en, w * 0.6775, h * 0.74, h * 0.31, on, { max: w * 0.18 })
+    }
     for (let i = 0; i < 4; i++) {
       g.fillStyle = i < f.spice ? '#e0301e' : 'rgba(128,120,110,.35)'
       g.beginPath(); g.moveTo(w * (0.79 + i * 0.054), h * 0.2); g.quadraticCurveTo(w * (0.83 + i * 0.054), h * 0.3, w * (0.812 + i * 0.054), h * 0.88); g.quadraticCurveTo(w * (0.785 + i * 0.054), h * 0.6, w * (0.79 + i * 0.054), h * 0.2); g.fill()
     }
   })]))
-  for (const c of CUBBIES) b.add(m.inside.paper, '#fff', labels.get(`${c.pid}${c.v}`)!, c.x + 0.0105, c.y - 0.02, c.z, { ry: Math.PI / 2 })
+  for (const c of CUBBIES) b.add(m.inside.paper, '#fff', labels.get(`${c.pid}${c.v}`)!, c.x + 0.0105, c.y - 0.014, c.z, { ry: Math.PI / 2 })
   const best = (n: number, column: number, row: number) => {
     const from = signs.sign(0.13, 0.13, 110, (g, w, h) => {
       g.fillStyle = '#ffd22e'
@@ -249,7 +257,7 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
     const star = new THREE.ShapeGeometry(new THREE.Shape(Array.from({ length: 24 }, (_, i) => new THREE.Vector2(0, i % 2 ? 0.068 : 0.057).rotateAround(new THREE.Vector2(), (i / 24) * Math.PI * 2))))
     const { position, uv } = star.attributes
     for (let i = 0; i < uv.count; i++) uv.setXY(i, THREE.MathUtils.lerp(from.getX(0), from.getX(1), position.getX(i) / 0.14 + 0.5), THREE.MathUtils.lerp(from.getY(2), from.getY(0), position.getY(i) / 0.14 + 0.5))
-    b.add(print, '#fff', star, LIBRARY.x1 + 0.02, TIERS.library[row] + 0.235, LIBRARY.z1 - column * CUBBY.w - 0.03, { ry: Math.PI / 2 })
+    b.add(print, '#fff', star, LIBRARY.x1 + 0.02, TIERS.library[row] + 0.17, LIBRARY.z1 - column * CUBBY.w - 0.03, { ry: Math.PI / 2 })
   }
   best(1, 0, 4); best(2, 1, 5); best(3, 2, 3)
   // A ladder on a rail, as in any good library
@@ -296,7 +304,7 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
     const half = (WALL_RACK.z1 - WALL_RACK.z0) / 2
     b.box(gloss, '#efeeea', half * 2, 2.16, 0.02, 0, 1.08, -0.32)
     b.box(gloss, '#50555c', half * 2, 0.13, 0.3, 0, 0.065, -0.17)
-    shelf(TIERS.wall, -half, half, -0.32, 0, '#e4e2dd')
+    shelf(TIERS.rack, -half, half, -0.32, 0, '#e4e2dd')
     for (const x of [-half, 0, half]) b.box(gloss, WHITE, 0.022, 2.18, 0.33, x, 1.09, -0.165)
     b.box(gloss, WHITE, half * 2, 0.03, 0.33, 0, 2.18, -0.165)
   })
@@ -314,6 +322,17 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
     for (const side of [-1, 1]) b.add(print, '#fff', board, 0.75 + side * 0.013, 2.33, z, { ry: (side * Math.PI) / 2 })
     b.box(gloss, WHITE, 0.022, 0.25, 0.86, 0.75, 2.33, z)
     for (const dz of [-0.36, 0.36]) b.box(steel, '#8d9297', 0.004, CEILING - 2.45, 0.004, 0.75, (CEILING + 2.45) / 2, z + dz)
+  }
+  // Small signs for the everyday goods, which face away from the price signs
+  for (const [x, z, ko, en] of [[0.27, GONDOLA_A.z0, '세면용품', 'Toiletries'], [-2.18, GONDOLA_A.z0, '양말 · 건전지', 'Socks, batteries'], [0.27, GONDOLA_B.z0, '즉석식품', 'Ready meals'], [-2.18, GONDOLA_B.z0, '통조림 · 양념', 'Tins and sauces'], [-2.79, GONDOLA_C.z0, '반려동물', 'Pets']] as const) {
+    const w = z === GONDOLA_C.z0 ? 0.8 : 1
+    b.box(gloss, '#27406e', w + 0.02, 0.2, 0.012, x, 1.61, z + 0.034)
+    b.add(print, '#fff', signs.sign(w, 0.18, 300, (g, pw, ph) => {
+      g.fillStyle = '#27406e'
+      g.fillRect(0, 0, pw, ph)
+      text(g, ko, pw * 0.05, ph * 0.53, ph * 0.56, '#fff', { align: 'left', max: pw * 0.5 })
+      text(g, en, pw * 0.95, ph * 0.55, ph * 0.34, '#ffe45c', { align: 'right', max: pw * 0.36 })
+    }), x, 1.61, z + 0.026, { ry: Math.PI })
   }
   aisle(-1.47, '생활용품 · 빵', 'Household and bakery', '#2b67a8')
   aisle(0.27, '과자 · 김', 'Snacks and seaweed', '#e8552b')
@@ -380,15 +399,13 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
   b.box(steel, '#e3e6e8', 0.3, 0.008, 0.3, 3.58, 1.03, 0.06)
   b.box(glow, '#9fe0c4', 0.004, 0.022, 0.08, 3.752, 1, 0.06)
   b.round(gloss, '#e4788e', 0.11, 0.14, 0.11, 3.36, 1.045, -0.24, 0.02)
-  // Steamer for filled buns
+  // Steamer for filled buns, which are stocked and sold like everything else
   b.round(steel, '#d9dcde', 0.4, 0.08, 0.36, 3.64, 1.01, 4.05, 0.02)
   b.round(gloss, PALETTE.persimmon, 0.4, 0.07, 0.36, 3.64, 1.5, 4.05, 0.02)
   for (const y of [1.06, 1.21, 1.36]) {
     b.box(steel, '#b9bec2', 0.36, 0.006, 0.32, 3.64, y, 4.05)
-    for (let i = 0; i < 6; i++) b.add(matte, ['#fbf6ea', '#f3e2c0', '#f6d9cf'][Math.round(y * 6) % 3], new THREE.SphereGeometry(0.05, 12, 6, 0, 7, 0, Math.PI / 2), 3.53 + (i % 3) * 0.11, y + 0.004, 3.98 + Math.floor(i / 3) * 0.14)
   }
   b.box(glow, '#ffd9a0', 0.3, 0.008, 0.26, 3.64, 1.462, 4.05)
-  sign(print, 0.34, 0.06, 256, (g, w, h) => { g.fillStyle = PALETTE.persimmon; g.fillRect(0, 0, w, h); text(g, '호빵 Hoppang', w / 2, h / 2, h * 0.76, '#fff', { max: w * 0.9 }) }, 3.434, 1.5, 4.05, -Math.PI / 2)
   const steamer = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.42, 0.34), m.glassIn)
   steamer.position.set(3.64, 1.26, 4.05)
   scene.add(steamer)
@@ -396,7 +413,7 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
   /* Lit menu hanging over the till */
   b.round(gloss, '#2f343b', 0.07, 0.36, 3.24, 3.62, 2.52, 2.2, 0.012)
   for (const z of [0.8, 3.6]) b.box(steel, '#8d9297', 0.008, CEILING - 2.68, 0.008, 3.62, (CEILING + 2.68) / 2, z)
-  ;([['갓 내린 커피', 'Fresh coffee', '1,200', '#5a3826', '#c08a52'], ['따끈한 호빵', 'Steamed bun', '1,300', '#b3261e', '#ffe3bd'], ['바삭한 치킨', 'Fried chicken', '2,500', '#c77a16', '#ffd98a'], ['택배 접수', 'Parcels', '3,500', '#23598f', '#bcd8ef']] as const).forEach(([ko, en, price, c, art], i) => {
+  ;([['갓 내린 커피', 'Fresh coffee', '1,200', '#5a3826', '#c08a52'], ['따끈한 찐빵', 'Steamed bun', '1,300', '#b3261e', '#ffe3bd'], ['바삭한 치킨', 'Fried chicken', '2,500', '#c77a16', '#ffd98a'], ['택배 접수', 'Parcels', '3,500', '#23598f', '#bcd8ef']] as const).forEach(([ko, en, price, c, art], i) => {
     const board = signs.sign(0.79, 0.32, 300, (g, w, h) => {
       const bg = g.createLinearGradient(0, 0, w, h)
       bg.addColorStop(0, shade(c, 0.1)); bg.addColorStop(1, shade(c, -0.25))
@@ -625,9 +642,9 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
   b.round(gloss, '#e4e0d2', 0.045, 0.05, 0.05, 1.32, 1.575, -2.36, 0.02, { ry: 0.4 })
 
   /* Storeroom */
-  const tiers = [0.15, 0.86, 1.57]
+  const tiers = CRATE_TIERS
   for (const y of tiers) b.block(steel, '#8b9299', RACK, y - 0.035, y)
-  for (const x of [RACK.x0, RACK.x1]) for (const z of [RACK.z0 + 0.03, RACK.z1 - 0.03]) b.box(steel, '#6d747b', 0.045, 2.2, 0.045, x, 1.1, z)
+  for (const x of [RACK.x0, RACK.x1]) for (const z of [RACK.z0 + 0.03, RACK.z1 - 0.03]) b.box(steel, '#6d747b', 0.045, 2.34, 0.045, x, 1.17, z)
   PRODUCTS.forEach((p, i) => { if (!('unlock' in p)) carton(b, m, p, crateSpot(i)) })
   sign(print, 1.1, 0.26, 330, (g, w, h) => { g.fillStyle = '#27406e'; g.fillRect(0, 0, w, h); text(g, '창고', w * 0.24, h * 0.52, h * 0.66, '#fff'); text(g, 'Storeroom', w * 0.68, h * 0.54, h * 0.42, '#fff', { max: w * 0.55 }) }, -4.8, 2.3, -4.49)
   b.round(steel, '#a9afb4', 0.07, 0.42, 0.32, BREAKER.x + 0.03, 1.45, BREAKER.z, 0.01)
@@ -659,11 +676,13 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
 
 /** Width given to each box in the storeroom. */
 export const CRATE = 0.75
+const CRATE_TIERS = [0.1, 0.655, 1.21, 1.765]
 
 export const crateSpot = (i: number) => {
-  const row = i < 7 ? 1 : i < 14 ? 0 : 2
+  // The first products sit where they are easiest to see
+  const row = [2, 1, 3, 0][Math.floor(i / 7)]
   const n = i % 7
-  return { x: (RACK.x0 + RACK.x1) / 2 + (n - 3) * CRATE, y: [0.15, 0.86, 1.57][row] + 0.251, z: -7.66 }
+  return { x: (RACK.x0 + RACK.x1) / 2 + (n - 3) * CRATE, y: CRATE_TIERS[row] + 0.251, z: -7.66 }
 }
 
 /** One product's box on the storeroom rack. */

@@ -1,10 +1,10 @@
 import {
-  AREAS, BANTER, BOOK_REWARDS, BORN_BY, CASH_KEYS, CHILD, CUSTOMERS, FLAVOURS, FRESH, GRANNY, LOCKED, PRODUCTS, RULES, TASTES, WISHES, WON, flavour, isNoodle, product, tx,
-  type CustomerType, type Fixture, type Model, type DecorId, type Noodle, type ProductId, type Text, type UpgradeId, type Wish,
+  AREAS, BANTER, BOOK_REWARDS, BORN_BY, CASH_KEYS, CHILD, CUSTOMERS, FLAVOURS, FRESH, GRANNY, LOCKED, PRODUCTS, RULES, TASTES, WISHES, WON, areaOf, flavour, heat, isNoodle, named, product, tx,
+  type Area, type CustomerType, type Flavour, type Model, type DecorId, type Noodle, type ProductId, type Text, type UpgradeId, type Wish,
 } from './data'
 import { KEEPSAKES, REMARKS, requestFor, type KeepsakeId, type Request, type RequestId } from './extras'
 import {
-  ASK_SPOT, BASE_SEATS, BURNERS, COOK_WAIT, CRATES, PUDDLES, QUEUE, SEATS, SEAT_PAIRS, SEAT_WAIT, SHELVES, STREET, beside, findPath, type Point, type Spot,
+  ASK_SPOT, TASTE_SPOT, BASE_SEATS, BURNERS, COOK_WAIT, CRATES, PUDDLES, QUEUE, SEATS, SEAT_PAIRS, SEAT_WAIT, SHELVES, STREET, beside, findPath, type Point, type Spot,
 } from './layout'
 import { LOST, REGULARS, REGULAR_BANTER, SEASONS, TUTORIAL, nightPlan, perRegular, type EventId, type Night, type RegularId, type Scene, type StepId } from './story'
 import { TIPS, pickTip, type Shown, type TipId } from './tips'
@@ -64,7 +64,7 @@ export interface Customer {
 
 /** Two people talking to each other. Lines take turns. */
 interface Duet { a: number; b: number; lines: Text[]; i: number; wait: number; done?: () => void }
-export interface Choice { id: number; pid: ProductId; options: Fixture[] }
+export interface Choice { id: number; pid: ProductId; options: Area[] }
 
 export type Held = { kind: 'box'; pid: ProductId; count: number } | { kind: 'delivery' }
 
@@ -102,7 +102,7 @@ export type GameEvent =
   | { t: 'effect'; effect: Effect }
   | { t: 'voice'; id: number; model: Model; length: number }
 
-export interface Alert { text: Text; urgent: boolean }
+export interface Alert { text: Text; urgent: boolean; ask?: boolean }
 
 export interface Talk { id: number; who: RegularId; scene: Scene; stage: 'lines' | 'replies' | 'answer'; line: number; answer: Text | null }
 
@@ -124,8 +124,8 @@ export interface ShiftOptions {
 }
 
 const COOKED: ProductId[] = ['ramyeon', 'cup']
-const EAT_IN: ProductId[] = ['dosirak', 'kimbap', 'sandwich', 'bread']
-const PROMO_POOL: ProductId[] = ['coffee', 'milk', 'choco', 'chips', 'tea', 'jelly', 'corn', 'bread']
+const EAT_IN: ProductId[] = ['dosirak', 'kimbap', 'sandwich', 'bread', 'steamed']
+const PROMO_POOL: ProductId[] = ['coffee', 'milk', 'choco', 'chips', 'tea', 'jelly', 'corn', 'bread', 'potato', 'vitamin']
 
 /** How many notes and coins it takes to make an amount. */
 export const pieces = (amount: number) => CASH_KEYS.reduce((n, k) => { const count = Math.floor(amount / k); amount -= count * k; return n + count }, 0)
@@ -285,7 +285,10 @@ export class Shift {
   get change() { return this.tray.reduce((a, b) => a + b, 0) }
   get changeDue() { return this.atTill ? this.atTill.tender - this.due(this.atTill) : 0 }
   /** Whoever is standing at the ramyeon library waiting for a suggestion. */
+  /** Whoever wants help choosing a ramyeon. Only one person asks at a time, so it is always clear who an answer is for. */
   get asker(): Customer | null { return this.customers.find((c) => c.phase === 'ask' && !c.moving) ?? null }
+  /** Flavours on the shelf that would suit someone. */
+  fitting(c: Customer): Flavour[] { return FLAVOURS.filter((f) => c.wish?.test(f) && this.stock[f.pid] > 0) }
   get season() { return this.plan.season ? SEASONS[this.plan.season] : null }
   onSale(pid: ProductId) { return this.products.some((p) => p.id === pid) }
 
@@ -300,7 +303,12 @@ export class Shift {
   get target(): Action | null {
     const c = this.atTill
     if (this.reading) return null
-    if (!this.tutorial) return this.tip && this.tip.target !== true ? this.tip.target : null
+    if (!this.tutorial) {
+      // Someone who has turned one down is worth a hint
+      const [f] = this.asker?.tries && !this.serving ? this.fitting(this.asker) : []
+      if (f) return { t: 'flavour', pid: f.pid, v: f.v }
+      return this.tip && this.tip.target !== true ? this.tip.target : null
+    }
     if (!c) return null
     const i = c.basket.findIndex((x) => !x.scanned)
     return i < 0 ? { t: 'card' } : { t: 'item', i }
@@ -344,7 +352,7 @@ export class Shift {
     this.choice = null
     this.learn('where')
     c.where = null
-    if (area === product(pid).fixture) {
+    if (area === areaOf(pid)) {
       c.mood = Math.min(100, c.mood + 12)
       c.phase = 'shop'
       this.stats.helped++
@@ -355,7 +363,7 @@ export class Shift {
     c.mood -= 8
     c.phase = 'detour'
     this.say(c, tx('Over there? Okay.', '저쪽이요? 네.'))
-    this.go(c, SHELVES[PRODUCTS.find((p) => p.fixture === area)!.id].stand)
+    this.go(c, SHELVES[PRODUCTS.find((p) => areaOf(p.id) === area)!.id].stand)
   }
 
   answerId(sell: boolean) {
@@ -470,7 +478,7 @@ export class Shift {
         if (!c || this.talk) return null
         if (c.phase === 'asleep' && !c.moving) return { text: tx('Wake them gently', '살살 깨우기'), hold: 1 }
         if (c.phase === 'where' && !c.moving && !this.choice) return { text: tx(`Help them find the ${product(c.where!).name.toLowerCase()}`, `${product(c.where!).ko} 자리 알려 주기`) }
-        if (c.phase === 'ask' && !c.moving) return { text: tx('Find them a flavour in the ramyeon library', '라면 도서관에서 어울리는 맛을 골라 주세요'), disabled: true }
+        if (c.phase === 'ask' && !c.moving) return { text: tx(`Find it on the wall: ${c.wish!.look.en}`, `벽 선반에서 찾아 주세요: ${c.wish!.look.ko}`), disabled: true }
         if (c.phase === 'lost' && !c.moving) {
           if (c.care === 0) return { text: tx('Kneel down and talk', '눈높이를 맞추고 말 걸기') }
           if (c.care > 1) return null
@@ -504,10 +512,10 @@ export class Shift {
         // With a box in hand, the shelf behind this answers instead
         if (this.held?.kind === 'box' && this.held.pid === a.pid) return null
         const f = flavour(a.pid, a.v)
-        const heat = tx(f.spice ? `spice ${f.spice}/4` : 'not spicy', f.spice ? `맵기 ${f.spice}/4` : '안 매움')
-        const taste = (l: 'en' | 'ko') => [heat[l], ...f.tastes.map((t) => TASTES[t][l])].join(', ')
-        if (this.asker && this.stock[a.pid] > 0) return { text: tx(`Suggest ${f.name.en} (${taste('en')})`, `${f.name.ko} 추천하기 (${taste('ko')})`) }
-        return { text: tx(`${f.name.en}, ${heat.en}. ${this.stock[a.pid]} ${product(a.pid).name.toLowerCase()} left`, `${f.name.ko}, ${heat.ko}. ${product(a.pid).ko} ${this.stock[a.pid]}개 남음`), disabled: true }
+        const taste = (l: 'en' | 'ko') => [heat(f.spice)[l], ...f.tastes.map((t) => TASTES[t][l])].join(', ')
+        const n = this.stock[a.pid]
+        if (this.asker && n > 0) return { text: tx(`Suggest ${f.name.en} (${taste('en')})`, `${f.name.ko} 추천하기 (${taste('ko')})`) }
+        return { text: n ? tx(`${f.name.en} (${taste('en')})`, `${f.name.ko} (${taste('ko')})`) : tx(`${product(a.pid).name} sold out. Boxes are in the storeroom`, `${product(a.pid).ko} 품절. 상자는 창고에 있어요`), disabled: true }
       }
       case 'crate': {
         if (!this.onSale(a.pid)) return null
@@ -585,8 +593,8 @@ export class Shift {
           break
         }
         if (c.phase === 'where') {
-          const others = (Object.keys(AREAS) as Fixture[]).filter((x) => x !== product(c.where!).fixture)
-          const options = [product(c.where!).fixture, ...[0, 1].map(() => others.splice(Math.floor(this.rng() * others.length), 1)[0])]
+          const others = (Object.keys(AREAS) as Area[]).filter((x) => x !== areaOf(c.where!))
+          const options = [areaOf(c.where!), ...[0, 1].map(() => others.splice(Math.floor(this.rng() * others.length), 1)[0])]
           this.choice = { id: c.id, pid: c.where!, options: options.sort(() => this.rng() - 0.5) }
           c.timer = Math.max(c.timer, 14)
           this.sound('chat')
@@ -726,7 +734,7 @@ export class Shift {
     for (const c of this.customers) {
       if (c.moving) continue
       if (c.phase === 'lost' && c.care === 0) add(true, 'A child is crying by the jelly', '젤리 앞에서 아이가 울고 있어요')
-      if (c.phase === 'ask') add(true, `Wants a ramyeon: "${c.wish!.line.en}"`, `라면 추천: "${c.wish!.line.ko}"`)
+      if (c.phase === 'ask') out.push({ text: tx('Someone wants help choosing a ramyeon', '라면을 추천해 달라는 손님이 있어요'), urgent: true, ask: true })
       if (this.hasStory(c) && !this.reading && this.tip?.tip.id !== 'talk') add(false, `${REGULARS[c.regular!].name.en} has something to tell you`, `${REGULARS[c.regular!].name.ko}: 하고 싶은 이야기가 있대요`)
       if (c.phase === 'where') add(true, 'Someone by the door needs directions', '문 앞에 길을 묻는 손님이 있어요')
       if (c.phase === 'asleep') add(false, 'Someone fell asleep at the window', '창가에서 잠든 손님이 있어요')
@@ -885,7 +893,7 @@ export class Shift {
     if (!this.learned.has('suggest')) return WISHES[0]
     const fresh = FLAVOURS.filter((f) => !this.tasted.has(f.id))
     const target = this.pick(fresh.length && this.rng() < 0.75 ? fresh : FLAVOURS)
-    if (this.rng() < 0.35) return { line: tx(`Do you have ${target.name.en}?`, `혹시 ${target.name.ko} 있어요?`), test: (f) => f.id === target.id }
+    if (this.rng() < 0.35) return named(target)
     return this.pick(WISHES.filter((w) => w.test(target)))
   }
 
@@ -895,8 +903,8 @@ export class Shift {
       const practice = !this.learned.has('suggest')
       if (!practice) c.mood -= 6
       this.sound('error')
-      if (!practice && ++c.tries > 1) return this.settle(c, tx("I'll just take this one.", '그냥 이걸로 할게요.'))
-      this.say(c, f.spice > 2 ? tx('That one would finish me.', '그거 먹으면 저 쓰러져요.') : tx('Hmm. Not quite that.', '음, 그건 좀 아닌 것 같아요.'))
+      if (!practice && ++c.tries >= RULES.askTries) return this.settle(c, tx("It's fine, I'll just take this one.", '괜찮아요, 그냥 이걸로 할게요.'))
+      this.say(c, c.wish!.miss(f), 5)
       return
     }
     c.mood = Math.min(100, c.mood + 20)
@@ -921,11 +929,10 @@ export class Shift {
     }
   }
 
-  /** Gives up on a suggestion and takes whatever is nearest. */
+  /** Gives up on a suggestion and goes to choose for themselves. */
   private settle(c: Customer, line: Text) {
     c.wish = null
     c.phase = 'shop'
-    this.takeFrom(c, c.plan.splice(c.plan.findIndex(isNoodle), 1)[0])
     this.say(c, line)
   }
 
@@ -1035,11 +1042,11 @@ export class Shift {
         break
       }
       case 'pick':
-        if (c.wish && isNoodle(c.plan[0]) && this.stock[c.plan[0]] > 0) {
+        if (c.wish && isNoodle(c.plan[0]) && this.fitting(c).length) {
+          if (this.customers.some((o) => o.phase === 'ask')) break
           c.phase = 'ask'
           c.timer = RULES.askSeconds * (this.learned.has('suggest') ? 1 : 3)
-          this.say(c, c.wish.line, 9)
-          this.sound('chat')
+          this.go(c, TASTE_SPOT)
           break
         }
         if ((c.timer -= dt) > 0) break
@@ -1050,7 +1057,14 @@ export class Shift {
         if ((c.timer -= dt) <= 0) {
           c.mood -= 4
           this.settle(c, tx("I'll pick one myself.", '그냥 제가 고를게요.'))
-        } else if (!c.speech) this.say(c, c.wish!.line, 9)
+        } else if (!this.fitting(c).length) {
+          c.mood -= 10
+          c.plan.splice(c.plan.findIndex(isNoodle), 1)
+          this.settle(c, tx("Sold out? I'll find something else.", '다 팔렸어요? 그럼 다른 거 고를게요.'))
+        } else if (!c.speech) {
+          this.say(c, c.wish!.line, 9)
+          this.sound('chat')
+        }
         break
       case 'where':
         if ((c.timer -= dt) <= 0) {

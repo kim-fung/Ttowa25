@@ -160,10 +160,12 @@ export class UI {
     const tip = this.settings.tips === 'on' && !lesson && !s.reading ? s.tip?.tip : undefined
     const advice = tip && pair((this.touch && tip.touch) || tip.text)
     const receipt = !!c && nearTill
+    const asker = lesson || receipt || s.reading ? null : s.asker
+    this.section('wish', asker ? this.wish(asker, tip?.id === 'suggest' ? advice : undefined) : '')
     this.section('lesson', lesson ? `<strong>${both(`First night: job ${s.step + 1} of ${TUTORIAL.length}`, `첫날 배우기: ${s.step + 1} / ${TUTORIAL.length}`)}</strong><p>${pair((this.touch && lesson.touch) || lesson.text)}</p>${button('skip', 'T', both('I know how this works', '이미 알아요, 건너뛰기'))}`
       // Next to the receipt there is only room for one card, so the tip goes on it
-      : advice && !receipt ? `<p>${advice}</p>${button('skip', 'T', both('Got it', '알겠어요'))}` : '')
-    this.html('alerts', lesson ? '' : s.alerts.slice(0, 4).map((a) => `<li${a.urgent ? ' class="urgent"' : ''}>${pair(a.text)}</li>`).join(''))
+      : advice && !receipt && !(asker && tip?.id === 'suggest') ? `<p>${advice}</p>${button('skip', 'T', both('Got it', '알겠어요'))}` : '')
+    this.html('alerts', lesson ? '' : s.alerts.filter((a) => !a.ask || !asker).slice(0, 4).map((a) => `<li${a.urgent ? ' class="urgent"' : ''}>${pair(a.text)}</li>`).join(''))
     this.section('carrying', !s.held ? '' : s.held.kind === 'delivery' ? both('Carrying a delivery to the storeroom pallet', '배송 상자를 창고 팔레트로 옮기는 중')
       : both(`Carrying ${product(s.held.pid).name}: ${s.held.count} left`, `${product(s.held.pid).ko} 상자 운반 중: ${s.held.count}개 남음`))
     this.section('receipt', receipt ? this.receipt(s, c, advice) : '')
@@ -171,6 +173,13 @@ export class UI {
     this.section('idcard', id ? this.idCard(id) : '')
     this.section('talk', this.talk(s))
     this.section('where', s.choice && !s.talk && !id ? this.where(s.choice) : '')
+  }
+
+  /** What someone at the ramyeon wall is after, in the words used on the shelf labels. */
+  private wish({ wish, tries }: Customer, advice?: string): string {
+    const left = RULES.askTries - tries
+    const arrow = this.settings.tips === 'on' ? tx(' Follow the arrow.', ' 화살표를 따라가 보세요.') : tx('', '')
+    return `<p>${pair(wish!.line)}</p><p class="look"><span>${both('Look for', '찾을 라면')}</span> <strong>${pair(wish!.look)}</strong></p>${advice ? `<p class="how">${advice}</p>` : tries ? `<p class="how">${left > 1 ? both(`${left} more tries.${arrow.en}`, `${left}번 더 추천할 수 있어요.${arrow.ko}`) : both(`Last try.${arrow.en}`, `마지막 기회예요.${arrow.ko}`)}</p>` : ''}`
   }
 
   private where({ pid, options }: NonNullable<Shift['choice']>): string {

@@ -7,7 +7,7 @@ import { FRESH, PRODUCTS, WON, isNoodle, product, type DecorId, type Fixture, ty
 import { CAT_HOME, Decor } from './decor'
 import type { Action, Customer, Effect, Shift } from './game'
 import { Hands, type Pose } from './hands'
-import { BREAKER, BURNERS, CAT, CRATES, CUBBIES, CUBBY, DOOR, DROPOFF, PUDDLES, SEATS, SHELVES } from './layout'
+import { BREAKER, BURNERS, CAT, CRATES, CUBBIES, CUBBY, DOOR, DROPOFF, PUDDLES, SEATS, SHELVES, SOLID } from './layout'
 import { makeMaterials, surfacesReady, type Materials } from './materials'
 import type { KeepsakeId } from './extras'
 import { HANDHELD, PALETTE, canvasTexture, environments, lottery, text } from './paint'
@@ -55,6 +55,7 @@ export class World {
   private steam: THREE.Sprite[][] = []
   private mess: THREE.Object3D[] = []
   private puddles: THREE.Object3D[] = []
+  private solid: THREE.Mesh[] = []
   private crates: THREE.Object3D[] = []
   private stored: THREE.Object3D[] = []
   private waterLevel!: THREE.Mesh
@@ -202,7 +203,7 @@ export class World {
     const material = new THREE.MeshStandardMaterial({ map: this.tagTexture, roughness: 0.42, envMap: this.m.env.inside })
     softenLamps(material)
     this.m.inside.print.userData.tags = material
-    const place: Record<Fixture, [y: number, dz: number, max: number]> = { cooler: [2.13, -0.044, 1.15], fridge: [2.14, -0.014, 0.6], library: [2.262, 0.03, 0.92], gondolaA: [1.61, -0.03, 1.02], gondolaB: [1.61, -0.03, 1.02], gondolaC: [1.61, -0.03, 1.02] }
+    const place: Record<Fixture, [y: number, dz: number, max: number]> = { cooler: [2.13, -0.044, 1.15], fridge: [2.14, -0.014, 0.6], library: [2.262, 0.03, 0.92], gondolaA: [1.61, -0.03, 1.02], gondolaB: [1.61, -0.03, 1.02], gondolaC: [1.61, -0.03, 1.02], aisle: [1.61, -0.03, 1.02], rack: [2.255, -0.02, 0.48], steamer: [1.5, 0.004, 0.34] }
     const b = new Builder()
     PRODUCTS.forEach((p: Product, i) => {
       const s = SHELVES[p.id as ProductId]
@@ -214,11 +215,31 @@ export class World {
       for (let k = 0; k < uv.count; k++) uv.setXY(k, (col + uv.getX(k)) / 2, 1 - (row + 1 - uv.getY(k)) / TAG_ROWS)
       const [nx, nz] = [Math.sin(s.turn), Math.cos(s.turn)]
       b.add(material, '#fff', geo, s.x + nx * (dz + 0.004), y, s.z + nz * (dz + 0.004), { ry: s.turn })
-      const back = p.fixture.startsWith('gondola') ? 0.16 : 0.24
-      this.target({ t: 'shelf', pid: p.id as ProductId }, s.width * 0.98, 2.1, back * 2, s.x - nx * (back - 0.03), 1.1, s.z - nz * (back - 0.03)).rotation.y = s.turn
+      if (p.fixture === 'steamer') {
+        // Filled from behind the counter and emptied from in front, so it works from both sides
+        b.add(material, '#fff', geo.clone(), 3.846, y, s.z, { ry: -s.turn })
+        this.target({ t: 'shelf', pid: p.id as ProductId }, 0.44, 0.6, 0.42, 3.64, 1.26, s.z)
+        return
+      }
+      // A coloured back, so signs standing on a shelf still look finished from the next aisle
+      if (y === 1.61) {
+        b.box(this.m.inside.gloss, PALETTE.persimmon, w + 0.02, w * 0.2 + 0.016, 0.012, s.x + nx * (dz - 0.004), y, s.z + nz * (dz - 0.004), { ry: s.turn })
+        b.box(this.m.inside.gloss, '#fff6e6', w + 0.02, 0.022, 0.013, s.x + nx * (dz - 0.0045), y - 0.05, s.z + nz * (dz - 0.0045), { ry: s.turn })
+      }
+      const back = s.turn === 0 && !p.fixture.startsWith('gondola') ? 0.24 : 0.16
+      const shelf = this.target({ t: 'shelf', pid: p.id as ProductId }, s.width * 0.98, 2.1, back * 2, s.x - nx * (back - 0.03), 1.1, s.z - nz * (back - 0.03))
+      shelf.rotation.y = s.turn
+      shelf.updateMatrixWorld()
+      shelf.userData.turn = s.turn
     })
-    // One target per flavour, just in front of the shelf it belongs to
-    for (const c of CUBBIES) this.target({ t: 'flavour', pid: c.pid, v: c.v }, 0.2, CUBBY.h - 0.01, CUBBY.w - 0.01, c.x - 0.05, c.y + CUBBY.h / 2 - 0.02, c.z)
+    // One target per flavour, just in front of the shelf it belongs to and reaching down over its label
+    for (const c of CUBBIES) this.target({ t: 'flavour', pid: c.pid, v: c.v }, 0.2, CUBBY.h - 0.01, CUBBY.w - 0.01, c.x - 0.05, c.y + CUBBY.h / 2 - 0.042, c.z)
+    for (const r of SOLID) {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(r.x1 - r.x0, r.top, r.z1 - r.z0))
+      mesh.position.set((r.x0 + r.x1) / 2, r.top / 2, (r.z0 + r.z1) / 2)
+      mesh.updateMatrixWorld()
+      this.solid.push(mesh)
+    }
     b.flush(this.scene)
     const map = canvasTexture(320, 96, (g, w, h) => {
       g.fillStyle = '#c0281c'
@@ -384,7 +405,7 @@ export class World {
     this.armful = crateModel(new THREE.Group(), 0, -0.16, 0)
     PRODUCTS.forEach((p, i) => {
       const s = crateSpot(i)
-      this.target({ t: 'crate', pid: p.id }, CRATE - 0.01, 0.66, 0.7, s.x, s.y + 0.02, s.z + 0.08)
+      this.target({ t: 'crate', pid: p.id }, CRATE - 0.01, 0.55, 0.7, s.x, s.y + 0.02, s.z + 0.08)
       if ('unlock' in p) this.newCartons.set(p.id, this.prop(this.scene, 0, 0, 0, (b) => carton(b, this.m, p, s)))
     })
 
@@ -565,17 +586,24 @@ export class World {
   }
 
   /** Where something the player can use is. From the shop floor, the storeroom is found through its doorway. */
-  spotOf(a: Action, from: { z: number }): THREE.Vector3 | null {
+  spotOf(a: Action, from: THREE.Vector3): THREE.Vector3 | null {
     const key = JSON.stringify(a)
-    const mesh = [...this.targets, ...this.counter.targets].find((m) => JSON.stringify(m.userData.action) === key)
-    if (!mesh) return null
-    const at = new THREE.Vector3().setFromMatrixPosition(mesh.matrixWorld)
+    // Some flavours are on the wall more than once, so this picks the closest
+    const [at] = [...this.targets, ...this.counter.targets].filter((m) => JSON.stringify(m.userData.action) === key)
+      .map((m) => new THREE.Vector3().setFromMatrixPosition(m.matrixWorld)).sort((p, q) => p.distanceTo(from) - q.distanceTo(from))
+    if (!at) return null
     return at.z < -4.7 && from.z > -4.5 ? at.set(-4.8, 1.5, -4.6) : at
+  }
+
+  /** Shelves only answer to someone standing in front of them. */
+  faces(o: THREE.Object3D, ray: THREE.Vector3): boolean {
+    const { turn } = o.userData as { turn?: number }
+    return turn === undefined || ray.x * Math.sin(turn) + ray.z * Math.cos(turn) < 0
   }
 
   /** Everything under the crosshair can change each frame, so targets are gathered on demand. */
   activeTargets(): THREE.Object3D[] {
-    return [...this.targets, ...this.counter.targets, ...[...this.guests.values()].filter((g) => g.person.group.visible).map((g) => g.person.hit)]
+    return [...this.solid, ...this.targets, ...this.counter.targets, ...[...this.guests.values()].filter((g) => g.person.group.visible).map((g) => g.person.hit)]
   }
 
   private dismiss(id: number) {

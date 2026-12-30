@@ -1,22 +1,27 @@
 import * as THREE from 'three'
 import { LOCKED, PRODUCTS, RULES, type Art, type Fixture, type Pack, type Product, type ProductId, type Variant } from './data'
 import { softenLamps } from './build'
-import { BACKBAR, CUBBIES, CUBBY, ENDS, GONDOLA_A, GONDOLA_B, GONDOLA_C, SHELVES, WALL_RACK, type Cubby } from './layout'
+import { BACKBAR, CUBBIES, CUBBY, ENDS, GONDOLA_A, GONDOLA_B, GONDOLA_C, SHELVES, type Cubby } from './layout'
 import { packModel, type PackModel } from './packs'
 import { lottery } from './paint'
 
 const GONDOLA = [1.26, 0.97, 0.68, 0.39, 0.13]
 
-export const TIERS: Record<Fixture | 'wall' | 'end', number[]> = {
+export const TIERS: Record<Fixture | 'end', number[]> = {
   cooler: [1.56, 1.28, 1, 0.72, 0.42],
   fridge: [1.68, 1.34, 1, 0.66, 0.32],
   library: Array.from({ length: 7 }, (_, i) => CUBBY.base + CUBBY.h * i),
   gondolaA: GONDOLA,
   gondolaB: GONDOLA,
   gondolaC: GONDOLA,
-  wall: [1.92, 1.64, 1.36, 1.08, 0.8, 0.5, 0.16],
+  aisle: GONDOLA,
+  steamer: [1.363, 1.213, 1.063],
+  rack: [1.92, 1.64, 1.36, 1.08, 0.8, 0.5, 0.16],
   end: [1.2, 0.92, 0.64, 0.38, 0.13],
 }
+
+/** How far back goods stand, where it is less than usual. */
+const DEPTH: Partial<Record<Fixture, number>> = { gondolaA: 0.3, gondolaB: 0.3, gondolaC: 0.3, aisle: 0.24, rack: 0.22, steamer: 0.28 }
 
 interface Slot { x: number; y: number; z: number; ry: number; row: number; keep: number; variant: number }
 /** A stretch of shelf: the middle of its front edge, the way it faces and how long it is. */
@@ -110,7 +115,7 @@ const extra = (pack: Pack, ko: string, en: string, color: string, accent: string
 const EXTRAS = {
   tissue: extra('carton', '부드러운 티슈', 'Soft tissue', '#7fb6d6', '#ffffff'),
   wipes: extra('flat', '물티슈', 'Wet wipes', '#dfeef0', '#2a7f8e'),
-  paste: extra('carton', '박하치약', 'Mint toothpaste', '#1d7a68', '#e9fff6'),
+  paste: extra('carton', '박하치약', 'Mint toothpaste', '#2f74b5', '#e9fff6'),
   shampoo: extra('pet', '동백샴푸', 'Camellia shampoo', '#c23a55', '#fff2f0'),
   soap: extra('flat', '세탁세제', 'Laundry soap', '#4c57a8', '#fff06a'),
   battery: extra('flat', '건전지', 'Batteries', '#1c1c1f', '#f0a62a'),
@@ -125,14 +130,10 @@ const EXTRAS = {
   curry: extra('carton', '노란카레', 'Yellow curry', '#e9a916', '#7a2a12'),
   sauce: extra('pet', '양조간장', 'Soy sauce', '#2a1510', '#f2d9a0'),
   drink: extra('can', '숙취해소', 'Hangover cure', '#c98b1e', '#2b1605'),
-  vitamin: extra('carton', '비타민C', 'Vitamin C', '#f3a51f', '#ffffff'),
-  ginseng: extra('carton', '홍삼스틱', 'Red ginseng', '#7d1420', '#f3cf7a'),
-  potato: extra('pouch', '감자칩', 'Potato chips', '#3f8f4a', '#fff3c2', 'chips'),
-  onion: extra('pouch', '양파과자', 'Onion rings', '#e7b43a', '#7a2f10', 'corn'),
-  pumpkin: extra('pouch', '단호박칩', 'Pumpkin chips', '#c96a1c', '#fff0c2', 'chips'),
   rusk: extra('pouch', '누룽지칩', 'Rice crust', '#c9924a', '#4a230c', 'corn'),
-  berry: extra('pouch', '딸기젤리', 'Strawberry', '#e0425c', '#fff0ee', 'gummy'),
-  mint: extra('carton', '박하사탕', 'Mint candy', '#4fb3a5', '#ffffff'),
+  nuts: extra('pouch', '구운땅콩', 'Roast peanuts', '#b5542a', '#fff0c9', 'corn'),
+  marsh: extra('pouch', '마시멜로', 'Marshmallows', '#f3c3d4', '#ffffff', 'gummy'),
+  cracker: extra('carton', '참깨크래커', 'Sesame crackers', '#2f5f9a', '#ffe9b8'),
 }
 type Extra = keyof typeof EXTRAS
 
@@ -174,7 +175,7 @@ export class Stock {
     if (s.fixture === 'library') return (pid === 'cup' ? stacked : shelved)(models[0], CUBBIES.filter((c) => c.pid === pid), s.turn, seed)
     const inset = s.fixture === 'fridge' ? 0.1 : 0.01
     const run = { ...s, ...place(s, 0, inset), width: s.width * (s.fixture === 'cooler' ? 0.97 : 0.96) }
-    return facings(models[0], run, TIERS[s.fixture], models.length, s.fixture.startsWith('gondola') ? 0.3 : 0.4, seed)
+    return facings(models[0], run, TIERS[s.fixture], models.length, DEPTH[s.fixture] ?? 0.4, seed)
   }
 
   private decorate(parent: THREE.Object3D, env: THREE.Texture) {
@@ -194,15 +195,14 @@ export class Stock {
     fill(['curry', 'rice', 'tuna', 'porridge', 'ham', 'sauce'], { x: mid, z: GONDOLA_B.z0, turn: Math.PI, width: long }, GONDOLA, 0.24)
     LOCKED.forEach((pid, i) => {
       const [group, s] = [new THREE.Group(), SHELVES[pid]]
-      const k = (['rusk', 'potato', 'berry', 'pumpkin'] as const)[i]
+      const k = (['rusk', 'marsh', 'nuts', 'cracker'] as const)[i]
       group.add(instances(models[k], facings(models[k], { ...s, ...place(s, 0, 0.01), width: s.width - 0.04 }, GONDOLA, 1, 0.24, seed++), false))
       this.fillers.set(pid, group)
       parent.add(group)
     })
-    fill(['mint', 'onion', 'pet', 'vitamin', 'potato'], { x: mid, z: GONDOLA_C.z0, turn: Math.PI, width: long }, GONDOLA, 0.24)
-    ENDS.forEach((r, i) => fill([(['sleep', 'rusk', 'onion'] as const)[i]], { x: r.x1, z: (r.z0 + r.z1) / 2, turn: Math.PI / 2, width: 0.62 }, TIERS.end, 0.26))
-    fill(['ginseng', 'vitamin', 'berry', 'pumpkin'], { x: WALL_RACK.x0, z: (WALL_RACK.z0 + WALL_RACK.z1) / 2, turn: -Math.PI / 2, width: WALL_RACK.z1 - WALL_RACK.z0 }, TIERS.wall, 0.22)
-    fill(['vitamin', 'drink', 'battery', 'ginseng', 'mint', 'paste'], { x: 5.77, z: BACKBAR.z0 + 2.5, turn: -Math.PI / 2, width: 3 }, [1.42, 1.72, 2.02], 0.12)
+    fill(['pet'], { x: GONDOLA_C.x0 + 0.6125, z: GONDOLA_C.z0, turn: Math.PI, width: 1.225 }, GONDOLA, 0.24)
+    ENDS.forEach((r, i) => fill([(['sleep', 'rusk', 'cracker'] as const)[i]], { x: r.x1, z: (r.z0 + r.z1) / 2, turn: Math.PI / 2, width: 0.62 }, TIERS.end, 0.26))
+    fill(['tissue', 'drink', 'battery', 'mask', 'socks', 'paste'], { x: 5.77, z: BACKBAR.z0 + 2.5, turn: -Math.PI / 2, width: 3 }, [1.42, 1.72, 2.02], 0.12)
     for (const k of names) this.materials.push(models[k].material)
   }
 

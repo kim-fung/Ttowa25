@@ -1,4 +1,4 @@
-import { RULES, tx, FLAVOURS, type Text } from './data'
+import { RULES, tx, type Text } from './data'
 import type { Action, Shift } from './game'
 
 export type TipId =
@@ -43,9 +43,9 @@ export const TIPS: Tip[] = [
     touch: tx('First sale done! Walk with your left thumb. Drag anywhere else to look around.', '첫 계산 성공! 왼쪽 엄지로 걷고, 다른 곳을 밀어 둘러보세요.') },
   { id: 'lost', soon: true, when: (s) => person(s, (c) => c.phase === 'lost' && c.care === 0),
     text: tx('A child is lost and crying by the jelly. Go and say hello.', '젤리 앞에서 길 잃은 아이가 울고 있어요. 가서 말을 걸어 주세요.') },
-  { id: 'suggest', soon: true, when: (s) => { const f = s.asker && FLAVOURS.find((f) => s.asker!.wish!.test(f) && s.stock[f.pid] > 0); return f ? { t: 'flavour', pid: f.pid, v: f.v } : null },
-    text: tx("They can't decide on a ramyeon. Look at one with no spice on the wall shelf and press E.", '라면을 못 고르고 있어요. 벽 선반에서 안 매운 라면을 보고 E를 누르세요.'),
-    touch: tx("They can't decide on a ramyeon. Tap one with no spice on the wall shelf.", '라면을 못 고르고 있어요. 벽 선반에서 안 매운 라면을 눌러 주세요.') },
+  { id: 'suggest', soon: true, when: (s) => { const [f] = s.asker ? s.fitting(s.asker) : []; return f ? { t: 'flavour', pid: f.pid, v: f.v } : null },
+    text: tx('Labels in the Ramyeon Library show peppers and taste. Look at one that matches and press E.', '라면 도서관 이름표에 고추와 맛이 표시돼 있어요. 맞는 라면을 보고 E를 누르세요.'),
+    touch: tx('Labels in the Ramyeon Library show peppers and taste. Tap one that matches.', '라면 도서관 이름표에 고추와 맛이 표시돼 있어요. 맞는 라면을 눌러 주세요.') },
   { id: 'talk', soon: true, when: (s) => person(s, (c) => s.hasStory(c)),
     text: tx('This regular has a story to tell. Look at them while they eat and press E.', '단골이 하고 싶은 이야기가 있나 봐요. 먹는 동안 보고 E를 누르세요.'),
     touch: tx('This regular has a story to tell. Tap them while they eat.', '단골이 하고 싶은 이야기가 있나 봐요. 먹는 동안 눌러 보세요.') },
