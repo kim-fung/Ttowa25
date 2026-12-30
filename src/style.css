@@ -208,6 +208,8 @@ body:not([data-screen='playing'], [data-screen='pause']) #hud, body:not([data-sc
 #receipt .drawer button { display: grid; justify-items: center; gap: 0.2rem; font-size: 0.85rem; }
 #receipt .handover { display: flex; flex-wrap: wrap; gap: 0.35rem 0.8rem; }
 #receipt .handover button { color: var(--ink-soft); font-size: 0.85rem; font-weight: 400; }
+#receipt .exact { color: #22693b; }
+#receipt .over { color: var(--persimmon-deep); }
 #receipt .cash small { color: var(--ink-soft); font-size: 0.85rem; }
 #receipt kbd { background: var(--ink); color: var(--cream); }
 

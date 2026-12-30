@@ -10,7 +10,7 @@ interface Hooks {
   /** A quick tap on something. */
   tap: (at: Point, label: boolean) => void
   /** A finger resting on something. False leaves it free to become a tap or a look around. */
-  hold: (at: Point, label: boolean) => boolean
+  hold: (at: Point, label: boolean, thumb: boolean) => boolean
   release: () => void
 }
 
@@ -41,14 +41,18 @@ export class Touch {
       if (thumb) { this.stick = { id: e.pointerId, x: e.clientX, y: e.clientY }; this.draw(e.clientX, e.clientY) }
       else this.looks.set(e.pointerId, { x: e.clientX, y: e.clientY })
       const start = { x: e.clientX, y: e.clientY, at: e.timeStamp, label, moved: false, holding: false, timer: 0 }
-      start.timer = window.setTimeout(() => { if (!start.moved && !thumb) start.holding = hooks.hold(spot(e), label) }, REST_MS)
+      start.timer = window.setTimeout(() => { if (!start.moved) start.holding = hooks.hold(spot(e), label, thumb) }, REST_MS)
       this.starts.set(e.pointerId, start)
     })
     dom.addEventListener('pointermove', (e) => {
       const start = this.starts.get(e.pointerId)
       if (!start) return
       if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > STILL) start.moved = true
-      if (this.stick?.id === e.pointerId) return this.draw(e.clientX, e.clientY)
+      if (this.stick?.id === e.pointerId) {
+        // Setting off always wins over a job the thumb happened to rest on
+        if (start.holding && start.moved) { start.holding = false; hooks.release() }
+        return this.draw(e.clientX, e.clientY)
+      }
       const last = this.looks.get(e.pointerId)!
       // A finger that is holding something should not swing the view away from it
       if (!start.holding && start.moved) player.look((e.clientX - last.x) * LOOK, (e.clientY - last.y) * LOOK)

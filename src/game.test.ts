@@ -108,6 +108,79 @@ describe('checkout', () => {
   })
 })
 
+describe('things that used to go wrong', () => {
+  it('keeps counted change when someone else walks out, and takes back one coin at a time', () => {
+    const s = make(1)
+    s.promos = []
+    customerAtTill(s, ['dosirak'], { pay: 'cash' })
+    scanAll(s)
+    s.addChange(1000)
+    s.addChange(100)
+    const other = s.spawn({ plan: ['milk'], pay: 'card' })
+    run(s, 40, () => other.phase === 'queue')
+    other.mood = 0.001
+    run(s, 1)
+    expect(other.phase).toBe('leave')
+    expect(s.change).toBe(1100)
+    s.undoChange()
+    expect(s.change).toBe(1000)
+    s.undoChange()
+    s.undoChange()
+    expect(s.change).toBe(0)
+  })
+
+  it('brings all five people from the team dinner', () => {
+    const s = make(2, { plan: { ...quiet, events: [{ at: 0.01, id: 'rush' }] } })
+    s['spawnIn'] = Infinity
+    run(s, 20)
+    expect(s.customers).toHaveLength(5)
+  })
+
+  it('never makes expired food fresh again', () => {
+    const s = make(3)
+    s.promos = []
+    s['spawnIn'] = Infinity
+    const old = (s.expired.milk = s.stock.milk)
+    const c = s.spawn({ plan: ['milk'], pay: 'card' })
+    run(s, 60, () => s.atTill === c)
+    expect(s.expired.milk).toBe(old - 1)
+    c.mood = 0.001
+    run(s, 1)
+    expect(s.expired.milk).toBe(old)
+  })
+
+  it('moves approved alcohol across the counter', () => {
+    const s = make(4)
+    s.promos = []
+    const c = customerAtTill(s, ['soju'], { type: CUSTOMERS[2] })
+    c.born = BORN_BY
+    s.perform({ t: 'item', i: 0 })
+    s.events.length = 0
+    s.answerId(true)
+    expect(s.events).toContainEqual({ t: 'effect', effect: { name: 'scan', i: 0 } })
+  })
+
+  it('gives the cat another night until it is fed', () => {
+    for (const night of [3, 8, 15]) {
+      const s = new Shift({ night, rng: seeded(night) })
+      run(s, 130)
+      expect(s.cat).toBe('waiting')
+      const friend = new Shift({ night, cat: true, rng: seeded(night) })
+      run(friend, 130)
+      expect(friend.cat).toBe('friend')
+    }
+  })
+
+  it('refunds a box still in hand at closing time', () => {
+    const s = make(5)
+    s['spawnIn'] = Infinity
+    s.perform({ t: 'crate', pid: 'milk' })
+    expect(s.stats.costs).toBeGreaterThan(0)
+    run(s, RULES.shiftSeconds + 60, () => s.over)
+    expect(s.stats.costs).toBe(0)
+  })
+})
+
 describe('ID checks', () => {
   const buyer = (seed: number, born: number, plan: ProductId[] = ['soju', 'chips']) => {
     const s = make(seed)

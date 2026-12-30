@@ -236,7 +236,7 @@ async function boot() {
     else if (name === 'book') openBook()
     else if (name === 'skip') { if (shift.tutorial) shift.skipTutorial(); else if (shift.tip) shift.learn(shift.tip.tip.id) }
     else if (name === 'next') { if (shift.talk?.stage !== 'replies') shift.advanceTalk() }
-    else if (name === 'clear') shift.clearChange()
+    else if (name === 'undo') shift.undoChange()
     else if (name === 'give') shift.giveChange()
     else answer(+name)
   }
@@ -258,7 +258,12 @@ async function boot() {
       const { left, right, top, bottom } = document.getElementById('prompt')!.getBoundingClientRect()
       return right > left && x > left - 8 && x < right + 8 && y > top - 8 && y < bottom + 8
     },
-    hold: (p, label) => {
+    hold: (p, label, thumb) => {
+      // The walking thumb only holds something if there is a job right under it
+      if (thumb) {
+        const under = shift.talk ? null : aim(new THREE.Vector2(p.x, p.y))
+        if (!under || under.prompt.disabled || !(under.prompt.hold || under.prompt.repeat)) return false
+      }
       if (label) {
         // The label sits where people drag to look around, so quick jobs wait for the finger to lift
         const shown = shift.talk ? null : aim()
@@ -294,7 +299,7 @@ async function boot() {
     else if (e.code === 'Escape') pause()
     else if (e.code === 'KeyT') command('skip')
     else if (e.code === 'KeyB') openBook()
-    else if (e.code === 'Backspace') command('clear')
+    else if (e.code === 'Backspace') command('undo')
     else if (e.code === 'Enter' || e.code === 'NumpadEnter') { if (!e.repeat) command('give') }
     else {
       const n = /^(?:Digit|Numpad)([1-4])$/.exec(e.code)

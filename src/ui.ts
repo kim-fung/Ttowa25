@@ -38,7 +38,7 @@ export class UI {
   onArrange = (_: DecorId) => {}
   /** True while the player is using their fingers. It follows whatever they touched last. */
   touch = matchMedia('(hover: none) and (pointer: coarse)').matches
-  private bubbles = new Map<number, { root: HTMLElement; text: HTMLElement; meter: HTMLMeterElement; sign: HTMLElement; said: Text | null; tall: number; wide: number }>()
+  private bubbles = new Map<number, { root: HTMLElement; text: HTMLElement; meter: HTMLMeterElement; sign: HTMLElement; said?: Text | null; tall: number; wide: number }>()
   private cache = new Map<string, string>()
   private introTimer = 0
 
@@ -200,12 +200,14 @@ export class UI {
     const deal = !c.reminded && s.missedDeal(c)
     const dealRow = advice ? `<p class="deal">${advice}</p>` : deal && s.stock[deal] > 0 ? `<p class="deal">${both(`${product(deal).name} is 1+1 and they only took one. Let them know.`, `${product(deal).ko} 1+1인데 하나만 가져왔어요. 손님을 보고 알려 주세요.`)}</p>` : ''
     let pay = ''
-    if (s.awaitingChange) {
+    if (s.allScanned && !s.power) pay = `<div class="cash"><small>${both('No power, so the till is off.', '정전이라 계산대가 꺼졌어요.')}</small></div>`
+    else if (s.awaitingChange) {
+      const left = s.changeDue - s.change
       pay = `<div class="cash"><div class="row"><span>${both('Cash given', '받은 돈')}</span><span>${WON(c.tender)}</span></div>
-        ${s.learned.has('cash') ? '' : `<div class="row"><span>${both('Change to give', '줄 거스름돈')}</span><span>${WON(s.changeDue)}</span></div>`}
-        <div class="row total"><span>${both('Your change', '거스름돈')}</span><span>${WON(s.change)}</span></div>
+        <div class="row"><span>${both('Change to give', '거스름돈')}</span><span>${WON(s.changeDue)}</span></div>
+        <div class="row total${left < 0 ? ' over' : left ? '' : ' exact'}"><span>${left < 0 ? both('Too much', '더 많아요') : left ? both('Still to count', '더 셀 돈') : both('Exact', '딱 맞아요')}</span><span>${left ? WON(Math.abs(left)) : '✓'}</span></div>
         <div class="drawer">${CASH_KEYS.map((k, i) => button(i, String(i + 1), WON(k))).join('')}</div>
-        <div class="handover">${button('give', 'Enter', both('Hand over', '건네기'))}${button('clear', '⌫', both('Start again', '다시 세기'))}</div></div>`
+        <div class="handover">${button('give', 'Enter', both('Hand over', '건네기'))}${button('undo', '⌫', both('Take one back', '하나 빼기'))}</div></div>`
     } else if (s.allScanned) pay = `<div class="cash"><small>${both('Paying by card. Use the card reader.', '카드 결제예요. 카드 단말기를 사용하세요.')}</small></div>`
     const total = s.total(c.basket.filter((i) => i.scanned), c.parcel === 'done')
     return `<h2>${pair(c.regular ? REGULARS[c.regular].name : c.type.label)}</h2><ul>${rows}${parcel}</ul><div class="row total"><span>${both('Total', '합계')}</span><span>${WON(total)}</span></div>${dealRow}${pay}`
@@ -279,7 +281,7 @@ export class UI {
       b.root.style.visibility = visible ? 'visible' : 'hidden'
       if (!visible) continue
       b.meter.hidden = !waiting
-      if (b.sign.hidden === calling) { b.sign.hidden = !calling; b.said = null }
+      if (b.sign.hidden === calling) { b.sign.hidden = !calling; b.said = undefined }
       if (b.said !== c.speech) { b.said = c.speech; b.text.innerHTML = c.speech ? pair(c.speech) : ''; b.tall = b.root.offsetHeight; b.wide = b.root.offsetWidth }
       b.meter.value = c.mood
       const side = c.speech ? b.wide / 2 + 6 : 0

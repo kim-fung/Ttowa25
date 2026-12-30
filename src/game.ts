@@ -92,7 +92,7 @@ export type SoundName =
   | 'coin' | 'bill' | 'drawer' | 'receipt' | 'bag' | 'card' | 'found' | 'sob' | 'page'
 
 /** Moments the counter acts out. They never affect the rules. */
-export type Effect = { name: 'scan'; i: number } | { name: 'change'; n: number } | { name: 'reset' } | { name: 'sale'; cash: boolean; total: number; bag: boolean }
+export type Effect = { name: 'scan'; i: number } | { name: 'change'; n: number } | { name: 'undo' } | { name: 'reset' } | { name: 'sale'; cash: boolean; total: number; bag: boolean }
 
 export type GameEvent =
   | { t: 'sound'; name: SoundName }
@@ -146,7 +146,8 @@ export class Shift {
   delivery = CRATES.map(() => 'none' as 'none' | 'here' | 'taken')
   delivered = 0
   promos: ProductId[]
-  change = 0
+  /** Notes and coins counted out so far. */
+  tray: number[] = []
   idCheck: number | null = null
   talk: Talk | null = null
   choice: Choice | null = null
@@ -207,6 +208,8 @@ export class Shift {
     }
     const at = (fraction: number) => fraction * RULES.shiftSeconds
     for (const e of this.plan.events) this.pending.push({ at: at(e.at), run: () => this.trigger(e.id) })
+    // Anyone who missed the cat gets another chance
+    if (this.night > 2 && this.cat === 'none') this.pending.push({ at: at(0.32), run: () => this.trigger('cat') })
     for (const v of this.plan.visits) this.pending.push({ at: at(v.at), run: () => this.visit(v.who) })
   }
 
@@ -256,6 +259,7 @@ export class Shift {
     return this.promos.find((pid) => c.basket.filter((i) => i.pid === pid).length % 2 === 1) ?? null
   }
 
+  get change() { return this.tray.reduce((a, b) => a + b, 0) }
   get changeDue() { return this.atTill ? this.atTill.tender - this.due(this.atTill) : 0 }
   /** Whoever is standing at the ramyeon library waiting for a suggestion. */
   get asker(): Customer | null { return this.customers.find((c) => c.phase === 'ask' && !c.moving) ?? null }
@@ -283,12 +287,19 @@ export class Shift {
 
   addChange(n: number) {
     if (!this.awaitingChange) return
-    this.change += n
+    this.tray.push(n)
     this.effect({ name: 'change', n })
     this.sound(n >= 1000 ? 'bill' : 'coin')
   }
 
-  clearChange() { this.change = 0; this.effect({ name: 'reset' }) }
+  undoChange() {
+    const n = this.tray.pop()
+    if (!n) return
+    this.effect({ name: 'undo' })
+    this.sound(n >= 1000 ? 'bill' : 'coin')
+  }
+
+  private clearChange() { this.tray = []; this.effect({ name: 'reset' }) }
 
   giveChange() {
     const c = this.atTill
@@ -336,7 +347,11 @@ export class Shift {
         this.toast(tx(`Sold alcohol to a minor: ${WON(-RULES.underageFine)}`, `미성년자에게 주류 판매: ${WON(-RULES.underageFine)}`), 'bad')
         this.sound('error')
       } else this.sound('scan')
-      for (const i of c.basket) if (product(i.pid).adult) i.scanned = true
+      c.basket.forEach((item, i) => {
+        if (!product(item.pid).adult || item.scanned) return
+        item.scanned = true
+        this.effect({ name: 'scan', i })
+      })
       if (this.allScanned) this.beginPayment(c)
       return
     }
@@ -523,7 +538,7 @@ export class Shift {
           c.reminded = true
           c.mood = Math.min(100, c.mood + 15)
           c.phase = 'fetch'
-          this.change = 0
+          this.clearChange()
           this.stats.deals++
           this.learn('deal')
           this.say(c, tx('Oh, one is free? Be right back!', '아, 하나 더 주는 거예요? 금방 가져올게요!'))
@@ -702,8 +717,10 @@ export class Shift {
     if (this.tutorial) return this.updateTutorial(dt)
     this.updateTip(dt)
     this.time += dt
-    for (const p of this.pending.filter((p) => p.at <= this.time)) p.run()
+    // Taken off the list first, because running one can add another that is due at once
+    const due = this.pending.filter((p) => p.at <= this.time)
     this.pending = this.pending.filter((p) => p.at > this.time)
+    for (const p of due) p.run()
     this.spawnIn -= dt
     const f = this.time / RULES.shiftSeconds
     if (this.spawnIn <= 0 && f < RULES.lastEntryFraction && this.customers.length < 10) {
@@ -714,7 +731,12 @@ export class Shift {
     }
     this.stepAll(dt)
     const past = this.time - RULES.shiftSeconds
-    if (past >= 0 && (this.customers.length === 0 || past > RULES.overtimeSeconds)) this.over = true
+    if (past >= 0 && (this.customers.length === 0 || past > RULES.overtimeSeconds)) {
+      this.over = true
+      // A box still in hand goes back, the same as if the player had returned it
+      if (this.held?.kind === 'box') this.stats.costs -= this.boxCost(this.held.pid, this.held.count)
+      this.held = null
+    }
   }
 
   /** The clock and new arrivals wait until the first sale is done. */
@@ -941,7 +963,7 @@ export class Shift {
       if (c.dest !== spot) this.go(c, spot)
       else if (arrived && slot === 0) {
         c.phase = 'till'
-        this.change = 0
+        this.tray = []
         this.say(c, this.greeting(c), 4.5)
       }
       return
@@ -1146,7 +1168,11 @@ export class Shift {
     c.basket.push({ pid, scanned: false, expired: old, v })
   }
 
-  private putBack(i: Item) { this.stock[i.pid] = Math.min(RULES.shelfCapacity, this.stock[i.pid] + 1) }
+  private putBack(i: Item) {
+    if (this.stock[i.pid] >= RULES.shelfCapacity) return
+    this.stock[i.pid]++
+    if (i.expired) this.expired[i.pid]++
+  }
 
   private beginPayment(c: Customer) {
     this.did('scan')
@@ -1162,7 +1188,7 @@ export class Shift {
     this.stats.revenue += total
     this.stats.served++
     c.served = true
-    this.change = 0
+    this.tray = []
     this.queue.shift()
     if (c.pay === 'cash') this.sound('drawer')
     this.sound('pay')
@@ -1196,8 +1222,9 @@ export class Shift {
       c.basket = []
       this.stats.lost++
     }
+    // Someone else giving up must not disturb the change being counted
+    if (this.queue[0] === c.id) this.clearChange()
     this.queue = this.queue.filter((id) => id !== c.id)
-    this.change = 0
     c.mood = 0
     this.say(c, c.served ? tx("I'll eat it at home…", '그냥 집에서 먹을게요…') : tx("I can't wait any longer.", '더는 못 기다리겠어요.'))
     this.toast(c.served ? tx('A customer gave up on eating here', '손님이 먹고 가기를 포기했어요') : tx('A customer walked out', '기다리던 손님이 나가 버렸어요'), 'bad')

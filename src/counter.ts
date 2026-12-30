@@ -195,6 +195,9 @@ export class Counter {
       this.money.push(o)
       // A coin lands, jumps once and settles
       this.move(o, at, paper ? 0.3 : 0.24, { hop: 0.05, turn: paper ? 0.2 : 2, end: paper ? undefined : () => this.move(o, at, 0.16, { hop: 0.022, turn: 0.6 }) })
+    } else if (e.name === 'undo') {
+      const o = this.money.pop()
+      if (o) this.move(o, { x: TILL.x, y: TILL.y, z: TILL.z }, 0.22, { hop: 0.05, size: [1, 0.3], end: () => this.root.remove(o) })
     } else if (e.name === 'reset') {
       this.sweep({ x: TILL.x, y: TILL.y, z: TILL.z }, 0.26)
     } else this.sale(e)
