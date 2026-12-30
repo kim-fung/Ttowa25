@@ -323,7 +323,7 @@ const later = (season: SeasonId, when: Text, n: Pick<Night, 'rain' | 'events' | 
 export const NIGHTS: Night[] = [
   {
     title: tx('The keys', '열쇠'), intro: tx('The day manager leaves you the keys and a sticky note: "You will be fine."', '낮 근무 점장님이 열쇠와 쪽지를 남겼다. "잘할 수 있을 거예요."'),
-    rain: false, parcels: false, alcohol: false, events: [], visits: [{ at: 0.3, who: 'minjae' }],
+    rain: false, parcels: false, alcohol: false, events: [{ at: 0.38, id: 'craving' }], visits: [{ at: 0.16, who: 'minjae' }],
   },
   {
     title: tx('Rain', '비 오는 밤'), intro: tx('It will rain until morning. Watch the floor by the door, and take parcels at the till.', '아침까지 비가 온다. 문 앞 바닥을 조심하고, 계산대에서 택배도 받아 주세요.'),
@@ -353,10 +353,12 @@ export const CHAPTER_ONE = 5
 
 const ROTATION: SeasonId[] = ['christmas', 'spring', 'exam', 'heat', 'snow', 'chuseok']
 
+export const seasonOf = (n: number): SeasonId | undefined => (n % 2 ? ROTATION[Math.floor(n / 2 - NIGHTS.length / 2) % ROTATION.length] : undefined)
+
 /** After the story, every second night has a season and two regulars drop in to eat together. */
 export function freeNight(n: number, rng: () => number): Night {
   const extra: EventId = rng() < 0.5 ? 'rush' : 'blackout'
-  const season = n % 2 ? ROTATION[Math.floor(n / 2 - NIGHTS.length / 2) % ROTATION.length] : undefined
+  const season = seasonOf(n)
   const { who } = REGULAR_BANTER[Math.floor(rng() * REGULAR_BANTER.length)]
   const at = 0.3 + rng() * 0.2
   const events: Night['events'] = [{ at: 0.2 + rng() * 0.2, id: extra }, { at: 0.5, id: 'expiry' }, { at: 0.72, id: 'delivery' }]

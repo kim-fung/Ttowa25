@@ -22,6 +22,7 @@ Ring people up, count change, check IDs, take parcels and keep the shelves full.
 | **Help people out.** A lost child, a sleeper at the window, someone who can't find the seaweed. | **Get to know the regulars.** Four people, ten nights and two endings shaped by what you say. |
 | ![The store in the first snow](docs/snow.jpg) | ![Cherry blossom outside the store](docs/spring.jpg) |
 | **Stay for the seasons.** Six special nights, from cherry blossom to Christmas. | **Make it yours.** Spend your profit on equipment, new products and decorations. |
+| **Fill the board.** Ten keepsakes from the people you've helped go up by the till and stay there. | **See the sun come up.** Every morning has a memory, a look at tomorrow and a postcard to send. |
 
 Collect all 18 flavours in the flavour book:
 
@@ -64,7 +65,8 @@ TypeScript, [Vite](https://vite.dev) and [three.js](https://threejs.org). The st
 | `data.ts`, `story.ts` | Products, flavours, prices, regulars, nights and seasons. Start here to change the game. |
 | `game.ts`, `save.ts`, `layout.ts` | The rules, saved progress and floor plan, with no 3D code |
 | `world.ts`, `hands.ts`, `counter.ts`, `people.ts` | Everything that moves |
-| `store.ts`, `street.ts`, `decor.ts` | The store, the street, decorations and seasonal looks |
+| `extras.ts` | Keepsakes, the manager's nightly favour, things customers notice and tomorrow's forecast |
+| `store.ts`, `street.ts`, `decor.ts`, `board.ts` | The store, the street, decorations, seasonal looks and the keepsake board |
 | `packs.ts`, `stock.ts` | Packaging and how it fills the shelves |
 | `build.ts`, `materials.ts`, `paint.ts` | Shared drawing tools |
 | `audio.ts` | Music, voices and sounds |

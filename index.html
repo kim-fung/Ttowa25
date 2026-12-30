@@ -90,6 +90,7 @@
 
     <div id="pause" class="screen panel" role="dialog" aria-modal="true" aria-labelledby="pause-title">
       <h2 id="pause-title" data-en="On a break" data-ko="잠깐 휴식"></h2>
+      <p id="request" hidden></p>
       <label><span data-en="Look speed" data-ko="시점 속도"></span><input id="sensitivity" type="range" min="0.3" max="2.5" step="0.1" /></label>
       <label><span data-en="Volume" data-ko="전체 소리"></span><input id="volume" type="range" min="0" max="1" step="0.05" /></label>
       <label><span data-en="Store music" data-ko="매장 음악"></span><input id="music" type="range" min="0" max="1" step="0.05" /></label>
@@ -120,12 +121,24 @@
       <button id="quit" data-en="Leave early (this night won't be saved)" data-ko="조기 퇴근 (이번 밤은 저장되지 않아요)"></button>
     </div>
 
+    <button type="button" id="morning" class="screen"></button>
+
     <div id="summary" class="screen panel" role="dialog" aria-modal="true" aria-labelledby="summary-title">
       <h2 id="summary-title"></h2>
       <p id="summary-note"></p>
+      <p id="unsaved" hidden data-en="This browser isn't saving your progress. Keep this page open, or play in a normal window." data-ko="이 브라우저에는 진행 상황이 저장되지 않아요. 이 페이지를 닫지 말거나 일반 창에서 플레이해 주세요."></p>
       <div id="endings"></div>
       <div class="columns">
-        <dl id="summary-rows"></dl>
+        <div id="night">
+          <p id="highlight"></p>
+          <dl id="headline"></dl>
+          <section id="tomorrow"></section>
+          <button id="share" data-en="Send a postcard of this morning" data-ko="오늘 아침 엽서 보내기"></button>
+          <details id="accounts">
+            <summary data-en="All the numbers" data-ko="자세한 기록"></summary>
+            <dl id="summary-rows"></dl>
+          </details>
+        </div>
         <section id="shop" aria-labelledby="shop-title">
           <h3 id="shop-title" data-en="Spend it on the store" data-ko="가게에 투자하기"></h3>
           <p id="savings"></p>

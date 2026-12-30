@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { Builder, boxReflections, ignoreShopLight, softenLamps } from './build'
 import { stepAside, type Aside } from './aside'
+import { Board } from './board'
 import { Counter } from './counter'
 import { FRESH, PRODUCTS, WON, isNoodle, product, type DecorId, type Fixture, type Product, type ProductId } from './data'
 import { CAT_HOME, Decor } from './decor'
@@ -8,6 +9,7 @@ import type { Action, Customer, Effect, Shift } from './game'
 import { Hands, type Pose } from './hands'
 import { BREAKER, BURNERS, CAT, CRATES, CUBBIES, CUBBY, DOOR, DROPOFF, PUDDLES, SEATS, SHELVES } from './layout'
 import { makeMaterials, surfacesReady, type Materials } from './materials'
+import type { KeepsakeId } from './extras'
 import { HANDHELD, PALETTE, canvasTexture, environments, lottery, text } from './paint'
 import { Cast, type Motion, type Person } from './people'
 import { Stock } from './stock'
@@ -27,6 +29,8 @@ const ASKING = ['ask', 'where', 'lost']
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 
+const SUNRISE = new THREE.Color('#ffc9a0')
+
 export class World {
   scene = new THREE.Scene()
 
@@ -39,6 +43,7 @@ export class World {
   private guests = new Map<number, Guest>()
   private counter!: Counter
   private decor!: Decor
+  private board!: Board
   private hands!: Hands
   private tags = document.createElement('canvas')
   private tagTexture = new THREE.CanvasTexture(this.tags)
@@ -62,6 +67,9 @@ export class World {
   private newCartons = new Map<ProductId, THREE.Object3D>()
   private bowl!: THREE.Group
   private level = 1
+  /** 0 through the night, then up to 1 while the sun rises over the street. */
+  sunrise = 0
+  private skylight = new THREE.HemisphereLight('#8fa6d8', '#3c3f49', 0.75)
   private lamps: { light: THREE.PointLight; power: number; inside: boolean }[] = []
   private ceiling: THREE.DirectionalLight[] = []
   private traffic = { x: 60, wait: 14 }
@@ -85,7 +93,7 @@ export class World {
       () => { this.street = buildStreet(this.scene, this.m, this.calm) },
       () => { this.stock = new Stock(this.scene, this.m.env.inside) },
       () => { this.counter = new Counter(this.scene, this.m, (pid, v) => this.pack(pid, v), this.calm) },
-      () => { this.decor = new Decor(this.scene, this.m); this.hands = new Hands(this.m.env.inside, this.calm) },
+      () => { this.decor = new Decor(this.scene, this.m); this.board = new Board(this.scene, this.m, (id, w, h, x, y, z) => this.target({ t: 'keepsake', id }, 0.02, h, w, x, y, z)); this.hands = new Hands(this.m.env.inside, this.calm) },
       () => { this.shelfTags(); this.frontDoors(); this.cooking(); this.tables(); this.jobs(); this.buildCat() },
     ]
     for (const [i, job] of jobs.entries()) { job(); await loaded((i + 1) / 8) }
@@ -156,7 +164,7 @@ export class World {
       this.scene.add(light, light.target)
       this.ceiling.push(light)
     }
-    this.scene.add(new THREE.HemisphereLight('#8fa6d8', '#3c3f49', 0.75))
+    this.scene.add(this.skylight)
   }
 
   private target(action: Action, w: number, h: number, d: number, x: number, y: number, z: number) {
@@ -418,6 +426,7 @@ export class World {
 
   reset() {
     for (const id of [...this.guests.keys()]) this.dismiss(id)
+    this.sunrise = 0
     this.counter.reset()
     this.tagKey = ''
     this.traffic = { x: 60, wait: 14 }
@@ -430,8 +439,9 @@ export class World {
     return new THREE.Vector3(c.x + (g?.aside.x ?? 0), (g?.person.top ?? 1.6) + lift + 0.12, c.z + (g?.aside.z ?? 0))
   }
 
-  /** Puts out the chosen decorations and dresses the store for the time of year. */
-  dress(shown: readonly DecorId[], s: Shift) {
+  /** Puts out the chosen decorations and keepsakes, and dresses the store for the time of year. */
+  dress(shown: readonly DecorId[], s: Shift, keepsakes: readonly KeepsakeId[]) {
+    this.board.show(keepsakes)
     if (this.decor.show(shown, s.plan.season)) this.renderer.shadowMap.needsUpdate = true
   }
 
@@ -501,7 +511,9 @@ export class World {
     this.targets.find((x) => x.userData.action.t === 'cat')!.position.set(home.x, home.y + 0.2, home.z)
 
     for (const [pid, box] of this.newCartons) box.visible = s.onSale(pid)
-    this.street.update(dt, this.weather(s), THREE.MathUtils.smoothstep(s.time / 360, 0.86, 1), this.level)
+    this.street.update(dt, this.weather(s), THREE.MathUtils.smoothstep(s.time / 360, 0.86, 1), this.level, this.sunrise)
+    this.skylight.intensity = 0.75 + this.sunrise * 1.5
+    this.skylight.color.set('#8fa6d8').lerp(SUNRISE, this.sunrise)
   }
 
   private weather(s: Shift): Weather {
@@ -532,7 +544,6 @@ export class World {
     for (const l of this.lamps) if (l.inside) l.light.intensity = l.power * k
   }
 
-  /** Everything under the crosshair can change each frame, so targets are gathered on demand. */
   /** Where something the player can use is. From the shop floor, the storeroom is found through its doorway. */
   spotOf(a: Action, from: { z: number }): THREE.Vector3 | null {
     const key = JSON.stringify(a)
@@ -542,6 +553,7 @@ export class World {
     return at.z < -4.7 && from.z > -4.5 ? at.set(-4.8, 1.5, -4.6) : at
   }
 
+  /** Everything under the crosshair can change each frame, so targets are gathered on demand. */
   activeTargets(): THREE.Object3D[] {
     return [...this.targets, ...this.counter.targets, ...[...this.guests.values()].filter((g) => g.person.group.visible).map((g) => g.person.hit)]
   }

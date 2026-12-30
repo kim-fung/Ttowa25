@@ -272,5 +272,6 @@ export const RULES = {
   adultAge: 19,
   underageFine: 20000,
   deliveryBonus: 12000,
+  requestBonus: 3000,
 }
 export const BORN_BY = RULES.gameYear - RULES.adultAge

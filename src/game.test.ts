@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { BOOK_REWARDS, BORN_BY, CASH_KEYS, CUSTOMERS, DECOR, FLAVOURS, FRESH, LOCKED, PRODUCTS, RULES, UPGRADES, WISHES, product, type ProductId } from './data'
+import { KEEPSAKES, REMARKS, forecast, keepsakes } from './extras'
 import { Shift, type Customer, type ShiftOptions } from './game'
 import { ASK_SPOT, BREAKER, BURNERS, CAT, COOK_WAIT, CRATES, CUBBIES, CUBBY, DROPOFF, PLAYER_START, PUDDLES, QUEUE, SEATS, SEAT_WAIT, SHELVES, STATION, STREET, blocked, findPath } from './layout'
 import { afterShift, arrange, buy, ending, newSave, parseSave, perks } from './save'
@@ -668,6 +669,136 @@ const idle = (seed: number, o: ShiftOptions = {}) => {
   return s
 }
 
+describe('a store with a history', () => {
+  it('puts keepsakes up for what the player did, and never takes them down', () => {
+    expect(keepsakes(newSave())).toEqual([])
+    const s = make(80)
+    s.cat = 'friend'
+    s.tasted.add('cup1')
+    const save = afterShift(newSave(), s)
+    expect(save.keepsakes).toEqual(['first', 'bowl', 'paw'])
+    s.reunited = true
+    const later = afterShift(save, s)
+    expect(later.keepsakes).toContain('drawing')
+    s.reunited = false
+    expect(afterShift(later, s).keepsakes).toContain('drawing')
+    expect(parseSave(JSON.stringify(later)).keepsakes).toEqual(later.keepsakes)
+  })
+
+  it('fills in the board for older saves, by how each story really ended', () => {
+    const { keepsakes: _, ...old } = { ...newSave(), night: 7, cat: true, scenes: { minjae: 4, park: 3, sora: 2, okja: 1 }, warmth: { minjae: 8, park: 3, sora: 4, okja: 2 } }
+    expect(parseSave(JSON.stringify(old)).keepsakes).toEqual(['first', 'paw', 'minjae'])
+  })
+
+  it('can be filled completely over the story', () => {
+    let save = newSave()
+    for (let night = 1; night <= 24; night++) {
+      const s = new Shift({ ...perks(save), rng: seeded(700 + night) })
+      work(s)
+      save = afterShift(save, s)
+    }
+    expect(save.keepsakes).toHaveLength(KEEPSAKES.length)
+  })
+
+  it('tells the player what each keepsake is, but only once it is up', () => {
+    const s = make(81, { keepsakes: ['paw'] })
+    expect(s.describe({ t: 'keepsake', id: 'paw' })?.disabled).toBe(true)
+    expect(s.describe({ t: 'keepsake', id: 'bowl' })).toBeNull()
+    expect(s.describe({ t: 'keepsake', id: 'board' })?.text.en).toContain('1 of 10')
+  })
+})
+
+describe('reasons to play tomorrow', () => {
+  it('asks a favour every night but the first, and it can always be done', () => {
+    let save = newSave()
+    const asked = new Set<string>()
+    let yesterday = ''
+    for (let night = 1; night <= 16; night++) {
+      const s = new Shift({ ...perks(save), rng: seeded(300 + night) })
+      expect(!!s.request).toBe(night > 1)
+      work(s)
+      if (s.request) { asked.add(s.request.id); expect(s.request.id).not.toBe(yesterday); yesterday = s.request.id; expect(s.request.done, `night ${night} ${s.request.id}`).toBe(s.request.goal) }
+      save = afterShift(save, s)
+    }
+    expect(asked.size).toBe(5)
+  })
+
+  it('pays for a favour once, and nothing is lost by ignoring it', () => {
+    const s = new Shift({ night: 6, rng: seeded(83) })
+    expect(s.request?.id).toBe('tidy')
+    s.seats.forEach((x) => { x.dirty = true })
+    s.seats.forEach((_, i) => s.perform({ t: 'seat', i }))
+    expect(s.stats.bonus).toBe(RULES.requestBonus)
+    expect(s.stats.fines).toBe(0)
+  })
+
+  it('always leaves enough to tidy when tidying is the favour, even on dry nights', () => {
+    for (let seed = 0; seed < 25; seed++) {
+      // Unlucky rolls, so nobody would leave a mess by chance
+      const roll = seeded(900 + seed)
+      const s = new Shift({ night: 21, rng: () => 0.66 + roll() * 0.34 })
+      expect(s.request?.id).toBe('tidy')
+      expect(!!s.plan.rain).toBe(false)
+      work(s)
+      expect(s.request?.done, `seed ${seed}`).toBe(3)
+    }
+  })
+
+  it('counts a free item only once the customer has it', () => {
+    const s = new Shift({ night: 7, rng: seeded(84) })
+    expect(s.request?.id).toBe('deal')
+    s['spawnIn'] = Infinity
+    s['pending'] = []
+    s.promos = ['milk']
+    for (const [left, done] of [[0, 0], [3, 1]]) {
+      s.stock.milk = 4
+      const c = s.spawn({ plan: ['milk'], pay: 'card' })
+      run(s, 60, () => s.atTill === c)
+      s.stock.milk = 3
+      s.perform({ t: 'cust', id: c.id })
+      expect(s.request?.done).toBe(done === 1 ? 0 : done)
+      s.stock.milk = left
+      run(s, 60, () => s.atTill === c && c.phase === 'till')
+      expect(s.request?.done).toBe(done)
+      scanAll(s)
+      s.perform({ t: 'card' })
+    }
+  })
+
+  it('knows something about every night to come', () => {
+    for (let night = 1; night < 40; night++) {
+      const { title, note } = forecast(night)
+      expect(title.en && title.ko && note.en && note.ko).toBeTruthy()
+      if (night > NIGHTS.length && night % 2) expect(new Shift({ night, rng: seeded(night) }).plan.title).toEqual(title)
+    }
+  })
+
+  it('shows a story and a ramyeon to pick on the very first night', () => {
+    const s = new Shift({ learned: [], rng: seeded(84) })
+    const seen = new Set<string>()
+    work(s, () => { if (s.asker) seen.add('ramyeon'); if (s.talk) seen.add('story') })
+    expect([...seen].sort()).toEqual(['ramyeon', 'story'])
+  })
+
+  it('has customers notice things, without repeating themselves', () => {
+    const s = make(85, { decor: ['bear', 'fish'], cat: true })
+    s['spawnIn'] = Infinity
+    s.promos = []
+    const said: string[] = []
+    for (let i = 0; i < 7; i++) {
+      const c = s.spawn({ type: CUSTOMERS[i % 3], plan: ['milk'], pay: 'card' })
+      run(s, 60, () => s.atTill === c)
+      said.push(c.speech!.en)
+      scanAll(s)
+      s.perform({ t: 'card' })
+    }
+    const remarks = said.filter((x) => REMARKS.some((r) => r.line.en === x))
+    expect(remarks.length).toBeGreaterThan(2)
+    expect(new Set(remarks).size).toBe(remarks.length)
+    for (const [en, id] of [['lanterns', 'lanterns'], ['umbrella', 'rain'], ['snow', 'snow']]) expect(said.some((x) => x.includes(en)), id).toBe(false)
+  })
+})
+
 describe('the ramyeon library', () => {
   it('has somewhere to pick every flavour, and a wish that fits each one', () => {
     for (const f of FLAVOURS) {
@@ -830,7 +961,7 @@ describe('reasons to come back', () => {
   it('shows, hides and remembers decorations, and they cheer people up', () => {
     let save = buy({ ...newSave(), money: 100000 }, 'bear')
     expect(save.shown).toEqual(['bear'])
-    expect(make(51, { decor: perks(save).decor }).spawn({ plan: [] }).mood).toBeGreaterThan(RULES.startMood)
+    expect(make(51, { decor: save.shown }).spawn({ plan: [] }).mood).toBeGreaterThan(RULES.startMood)
     save = arrange(save, 'bear')
     expect(save.shown).toEqual([])
     expect(save.decor).toEqual(['bear'])
@@ -845,7 +976,7 @@ describe('reasons to come back', () => {
 
 describe('saving', () => {
   it('survives a round trip', () => {
-    const save = { ...newSave(), night: 3, money: 41000, upgrades: ['tank' as const], cat: true }
+    const save = { ...newSave(), night: 3, money: 41000, upgrades: ['tank' as const], cat: true, keepsakes: ['first' as const, 'paw' as const] }
     expect(parseSave(JSON.stringify(save))).toEqual(save)
   })
 

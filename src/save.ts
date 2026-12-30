@@ -1,5 +1,6 @@
 import { DECOR, FLAVOURS, LOCKED, UPGRADES, product, type DecorId, type ProductId, type UpgradeId } from './data'
 import type { Shift } from './game'
+import { keepsakes, type KeepsakeId } from './extras'
 import { REGULARS, perRegular, type RegularId } from './story'
 import { TIPS, type TipId } from './tips'
 
@@ -20,13 +21,15 @@ export interface Save {
   tasted: string[]
   /** Tips that have done their job. */
   learned: TipId[]
+  /** What is up on the board by the till. */
+  keepsakes: KeepsakeId[]
 }
 
 const KEY = 'ttowa25.save'
 
 export const newSave = (): Save => ({
   version: 2, night: 1, money: 0, upgrades: [], scenes: perRegular(() => 0), warmth: perRegular(() => 0), cat: false, best: 0,
-  goods: [], decor: [], shown: [], tasted: [], learned: [],
+  goods: [], decor: [], shown: [], tasted: [], learned: [], keepsakes: [],
 })
 
 const count = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0)
@@ -59,6 +62,8 @@ export function parseSave(raw: string | null): Save {
     if (save.tasted.length) save.learned.push('suggest', 'book')
     if (save.cat) save.learned.push('cat')
   }
+  // Worked out again from everything else, so older saves find their board already full
+  save.keepsakes = keepsakes(save, Array.isArray(data.keepsakes) && data.keepsakes.includes('drawing'))
   return save
 }
 
@@ -66,12 +71,13 @@ export function loadSave(): Save {
   try { return parseSave(localStorage.getItem(KEY)) } catch { return newSave() }
 }
 
-export function storeSave(save: Save) {
-  try { localStorage.setItem(KEY, JSON.stringify(save)) } catch { /* Private browsing: progress lasts until the page closes. */ }
+/** False when the browser won't keep it, as in some private windows. Progress then lasts until the page closes. */
+export function storeSave(save: Save): boolean {
+  try { localStorage.setItem(KEY, JSON.stringify(save)); return true } catch { return false }
 }
 
 export function afterShift(save: Save, s: Shift): Save {
-  return {
+  const next = {
     ...save,
     night: save.night + 1,
     money: save.money + s.profit,
@@ -82,6 +88,7 @@ export function afterShift(save: Save, s: Shift): Save {
     cat: save.cat || s.cat === 'friend',
     best: Math.max(save.best, s.profit),
   }
+  return { ...next, keepsakes: keepsakes(next, s.reunited) }
 }
 
 export type Purchase = UpgradeId | ProductId | DecorId
@@ -105,11 +112,11 @@ export function arrange(save: Save, id: DecorId): Save {
 
 /** What a shift needs to know about everything earned so far. */
 export const perks = (save: Save) => ({
-  night: save.night, upgrades: save.upgrades, scenes: save.scenes, cat: save.cat, goods: save.goods, tasted: save.tasted, decor: save.shown.length, learned: save.learned,
+  night: save.night, upgrades: save.upgrades, scenes: save.scenes, cat: save.cat, goods: save.goods, tasted: save.tasted, decor: save.shown, keepsakes: save.keepsakes, learned: save.learned,
 })
 
 /** Warm endings need every scene so far seen and mostly kind replies. */
-export function ending(save: Save, id: RegularId, later = false) {
+export function ending(save: Pick<Save, 'scenes' | 'warmth'>, id: RegularId, later = false) {
   const r = REGULARS[id]
   const scenes = later ? r.scenes.length : r.first
   const warm = save.scenes[id] >= scenes && save.warmth[id] >= scenes * 1.5

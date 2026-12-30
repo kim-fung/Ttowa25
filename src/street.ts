@@ -144,7 +144,7 @@ export type Weather = 'clear' | 'rain' | 'snow' | 'petals'
 
 export interface Street {
   taxi: THREE.Group
-  update(dt: number, weather: Weather, dawn: number, level: number): void
+  update(dt: number, weather: Weather, dawn: number, level: number, sunrise: number): void
 }
 
 export function buildStreet(scene: THREE.Scene, m: Materials, calm: boolean): Street {
@@ -437,6 +437,7 @@ export function buildStreet(scene: THREE.Scene, m: Materials, calm: boolean): St
   /* Sky */
   const night = [new THREE.Color('#070b16'), new THREE.Color('#1d2439')]
   const morning = [new THREE.Color('#2b4270'), new THREE.Color('#d79a86')]
+  const day = [new THREE.Color('#5c86c9'), new THREE.Color('#ffc48f')]
   const sky = new THREE.Mesh(new THREE.SphereGeometry(75, 24, 12, 0, 7, 0, 1.75), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: { top: { value: night[0].clone() }, low: { value: night[1].clone() } },
@@ -488,10 +489,10 @@ export function buildStreet(scene: THREE.Scene, m: Materials, calm: boolean): St
   } as const
   return {
     taxi,
-    update(dt, weather, dawn, level) {
+    update(dt, weather, dawn, level, sunrise) {
       const uniforms = (sky.material as THREE.ShaderMaterial).uniforms
-      uniforms.top.value.lerpColors(night[0], morning[0], dawn)
-      uniforms.low.value.lerpColors(night[1], morning[1], dawn)
+      uniforms.top.value.lerpColors(night[0], morning[0], dawn).lerp(day[0], sunrise)
+      uniforms.low.value.lerpColors(night[1], morning[1], dawn).lerp(day[1], sunrise)
       fog.color.copy(uniforms.low.value).multiplyScalar(0.7)
       halos[0].material.opacity = 0.3 * level
       if (last !== weather) {
@@ -506,7 +507,7 @@ export function buildStreet(scene: THREE.Scene, m: Materials, calm: boolean): St
         flecks.material.color.set(weather === 'petals' ? '#ffc3d6' : '#f4f8ff')
         flecks.material.size = weather === 'petals' ? 0.085 : 0.07
       }
-      rain.visible = rings.visible = weather === 'rain'
+      rain.visible = rings.visible = weather === 'rain' && !sunrise
       flecks.visible = weather === 'snow' || weather === 'petals'
       if (!dt) return
       const slow = calm ? 0.35 : 1

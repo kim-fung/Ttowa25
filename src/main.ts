@@ -10,6 +10,8 @@ import { Shift, type Action, type Prompt } from './game'
 import { HANDHELD } from './paint'
 import { Player } from './player'
 import { afterShift, arrange, buy, loadSave, newSave, perks, storeSave } from './save'
+import type { KeepsakeId } from './extras'
+import { postcard, send } from './postcard'
 import { Touch, type Point } from './touch'
 import { UI, type Screen } from './ui'
 import { World } from './world'
@@ -135,7 +137,7 @@ async function boot() {
   const start = () => {
     shift = new Shift({ ...perks(save), tutorial: save.night === 1 })
     world.reset()
-    world.dress(save.shown, shift)
+    world.dress(save.shown, shift, save.keepsakes)
     player.reset()
     // Upright phones see less to the sides, so stand right in front of the goods
     if (camera.aspect < 0.8) camera.position.z = 1.2
@@ -146,6 +148,7 @@ async function boot() {
   const pause = () => {
     if (screen !== 'playing') return
     letGo()
+    ui.request(shift)
     go('pause')
   }
   const letGo = () => {
@@ -159,6 +162,9 @@ async function boot() {
     go('playing')
   }
   let from: Screen = 'title'
+  let added: KeepsakeId[] = []
+  let dawnEnds = 0
+  let woke = 0
   const openBook = () => {
     if (screen === 'book') return
     from = screen
@@ -168,44 +174,96 @@ async function boot() {
     go('book')
   }
   const closeBook = () => { if (from === 'playing') resume(); else go(from) }
+  /** Saves, and says so on the morning screen if the browser refuses. */
+  const keep = () => { document.getElementById('unsaved')!.hidden = storeSave(save) }
+  const ambience = (rain = false) => {
+    const sleeper = shift.customers.find((c) => c.phase === 'asleep')
+    const { season } = shift.plan
+    sound.ambience({
+      x: camera.position.x, z: camera.position.z, power: shift.power, rain, insects: season === 'heat', speakers: shift.upgrades.has('speaker'),
+      song: season === 'snow' || season === 'christmas' ? SNOW_SONG : shift.night % SNOW_SONG, sleeper: sleeper ? hear(sleeper.x, sleeper.z).distance : null,
+    })
+  }
   const finish = (early: boolean) => {
     const record = !early && save.best > 0 && shift.profit > save.best
-    if (!early) { save = afterShift(save, shift); storeSave(save) }
-    ui.summary(shift, early, save, record)
-    go('summary')
-    letGo()
+    const had = save.keepsakes
+    if (!early) save = afterShift(save, shift)
+    keep()
+    added = save.keepsakes.filter((id) => !had.includes(id))
+    ui.summary(shift, early, save, record, added)
+    if (early) { go('summary'); letGo(); return }
+    // A moment outside at sunrise before the numbers
+    world.dress(save.shown, shift, save.keepsakes)
+    ui.morning(shift)
+    sound.play('found')
+    dawnEnds = performance.now() + 4200
+    go('morning')
+    ambience(false)
+    finger = null
+    player.release()
+    touch.reset()
   }
+  const wakeUp = () => {
+    if (screen !== 'morning') return
+    world.sunrise = 1
+    woke = performance.now()
+    go('summary')
+    sound.pause()
+  }
+  // A tap already on its way at six o'clock shouldn't skip the sunrise
+  document.getElementById('morning')!.addEventListener('click', () => { if (performance.now() > dawnEnds - 3400) wakeUp() })
+  let sending = false
+  document.getElementById('share')!.addEventListener('click', async () => {
+    if (sending) return
+    sending = true
+    const name = `ttowa25-night-${shift.night}.png`
+    const draw = () => {
+      try {
+        renderer.setDrawingBufferSize(900, 760, 1)
+        camera.aspect = 900 / 760
+        camera.fov = 62
+        camera.updateProjectionMatrix()
+        outFront(0)
+        renderer.render(world.scene, camera)
+        return postcard(renderer.domElement, ui.card(shift, added))
+      } finally { resize() }
+    }
+    try {
+      const blob = await draw()
+      if (blob) await send(blob, name)
+    } finally { sending = false }
+  })
 
   player.onUnlock = pause
   addEventListener('resize', resize)
   canvas.addEventListener('webglcontextrestored', () => { world.restore(); stale = 2 })
-  document.addEventListener('visibilitychange', () => { if (document.hidden) pause() })
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); wakeUp() } })
   document.getElementById('start')!.addEventListener('click', start)
-  document.getElementById('again')!.addEventListener('click', start)
+  document.getElementById('again')!.addEventListener('click', () => { if (performance.now() > woke + 500) start() })
   document.getElementById('resume')!.addEventListener('click', resume)
   document.getElementById('quit')!.addEventListener('click', () => finish(true))
   document.getElementById('restart')!.addEventListener('click', (e) => {
     if ((e.currentTarget as HTMLElement).dataset.sure !== 'yes') { ui.askRestart(true); return }
     save = newSave()
-    storeSave(save)
+    keep()
     shift = new Shift(perks(save))
-    world.dress(save.shown, shift)
+    world.dress(save.shown, shift, save.keepsakes)
     ui.title(save)
     document.getElementById('start')!.focus()
   })
   ui.onBuy = (id) => {
     save = buy(save, id)
-    storeSave(save)
+    keep()
     ui.shop(save)
-    world.dress(save.shown, shift)
+    world.dress(save.shown, shift, save.keepsakes)
     stale = 2
     document.getElementById('again')!.focus({ preventScroll: true })
   }
   ui.onArrange = (id) => {
     save = arrange(save, id)
-    storeSave(save)
+    keep()
     ui.shop(save)
-    world.dress(save.shown, shift)
+    world.dress(save.shown, shift, save.keepsakes)
     stale = 2
     document.querySelector<HTMLElement>(`[data-show="${id}"]`)?.focus({ preventScroll: true })
   }
@@ -376,7 +434,7 @@ async function boot() {
       if (player.walked > 2.5) shift.learn('walk')
       shift.update(dt)
       // Kept straight away, so leaving early never brings back a tip that has done its job
-      if (shift.learned.size > save.learned.length) { save = { ...save, learned: [...shift.learned] }; storeSave(save) }
+      if (shift.learned.size > save.learned.length) { save = { ...save, learned: [...shift.learned] }; keep() }
       for (const e of shift.events.splice(0)) {
         if (e.t === 'sound') sound.play(e.name)
         else if (e.t === 'toast') ui.toast(e.text, e.tone)
@@ -386,29 +444,26 @@ async function boot() {
           if (who) { const { distance, pan } = hear(who.x, who.z); sound.voice(e.model, e.length, distance, pan) }
         }
       }
-      const sleeper = shift.customers.find((c) => c.phase === 'asleep')
-      const { season } = shift.plan
-      sound.ambience({
-        x: camera.position.x, z: camera.position.z, power: shift.power, rain: shift.plan.rain, insects: season === 'heat', speakers: shift.upgrades.has('speaker'),
-        song: season === 'snow' || season === 'christmas' ? SNOW_SONG : shift.night % SNOW_SONG, sleeper: sleeper ? hear(sleeper.x, sleeper.z).distance : null,
-      })
+      ambience(shift.plan.rain)
       ui.hud(shift, nearTill)
       const { target } = shift
       const person = target?.t === 'cust' ? shift.find(target.id) : null
       ui.point(person ? world.headOf(person) : target && world.spotOf(target, camera.position), camera, !!person)
       ui.speech(shift.customers, shift.talk?.id ?? null, camera, (c) => world.headOf(c), (c) => shift.wants(c) || (c === person && ui.settings.tips === 'on'))
       if (shift.over) finish(false)
-    } else if (screen === 'title') outFront(t)
+    } else if (screen === 'title' || screen === 'morning') outFront(t)
+    if (screen === 'morning') world.sunrise = Math.min(1, world.sunrise + dt / 2.5)
+    if (screen === 'morning' && now > dawnEnds) wakeUp()
     const still = ['pause', 'summary', 'book'].includes(screen)
     if (still && stale-- <= 0) return
-    const { x, z } = screen === 'title' ? { x: 99, z: 99 } : camera.position
+    const { x, z } = screen === 'title' || screen === 'morning' ? { x: 99, z: 99 } : camera.position
     world.sync(shift, { x, z, walked: player.walked }, t, still ? 0 : dt, doing)
     renderer.render(world.scene, camera)
   }
 
   if (import.meta.env.DEV) Object.assign(window, { dev: { get shift() { return shift }, set shift(s) { shift = s }, get save() { return save }, player, camera, renderer, world } })
   apply()
-  world.dress(save.shown, shift)
+  world.dress(save.shown, shift, save.keepsakes)
   ui.title(save)
 
   // The first picture is by far the slowest, so it is drawn before the loading screen lifts

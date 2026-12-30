@@ -22,7 +22,7 @@ html, body { overscroll-behavior: none; }
 [data-lang='ko'] .t > [lang='en'] { display: none; }
 [data-lang='both'] .t > [lang='ko'] { font-size: 0.88em; opacity: 0.85; }
 [lang='ko'] { word-break: keep-all; }
-[data-lang='both'] :is(#prompt, .bubble, #title h1, #title > p, #title > button, #receipt .deal, #lesson p, #talk .line, #talk .answers, #where, #idcard > p, #intro, #endings p, .panel h2, .panel > p, #help li) .t > [lang] { display: block; }
+[data-lang='both'] :is(#prompt, .bubble, #title h1, #title > p, #title > button, #receipt .deal, #lesson p, #talk .line, #talk .answers, #where, #idcard > p, #intro, #endings p, .panel h2, .panel > p, #highlight, #tomorrow p, #morning, #help li) .t > [lang] { display: block; }
 
 body {
   height: 100dvh;
@@ -280,6 +280,7 @@ body:not([data-screen='playing'], [data-screen='pause']) #hud, body:not([data-sc
 .screen { position: fixed; display: none; }
 body[data-screen='title'] #title,
 body[data-screen='pause'] #pause,
+body[data-screen='morning'] #morning,
 body[data-screen='summary'] #summary,
 body[data-screen='book'] #book,
 body[data-screen='failed'] #failed { display: block; }
@@ -372,6 +373,34 @@ button:not(.primary, :disabled):hover { background: rgb(27 34 51 / 0.08); }
 .choice input, .panel .choice input { width: 1.05rem; height: 1.05rem; accent-color: var(--persimmon); }
 .panel button { width: 100%; margin-top: 0.7rem; }
 .panel button.primary { margin-top: 1.5rem; }
+/* Six in the morning */
+#morning { inset: 0; width: 100%; border: 0; border-radius: 0; background: linear-gradient(rgb(13 20 36 / 0.55), transparent 45%); color: var(--cream); text-align: center; text-shadow: 0 1px 12px rgb(13 20 36 / 0.8); animation: dawn 1.4s ease-out both; }
+body[data-screen='morning'] #morning { display: grid; align-content: start; justify-items: center; gap: 0.4rem; padding-top: 14vh; }
+button#morning:hover { background: linear-gradient(rgb(13 20 36 / 0.55), transparent 45%); }
+#morning strong { font: 400 clamp(4rem, 20vw, 7rem)/1 var(--display); color: var(--moon); }
+#morning span { font-size: 1.15rem; }
+/* Wide screens have open sky on the left, so the words leave the shop sign alone */
+@media (min-aspect-ratio: 1/1) {
+  body[data-screen='morning'] #morning { justify-items: start; padding: 9vh 0 0 max(5vw, env(safe-area-inset-left)); text-align: left; }
+  #morning strong { font-size: clamp(3.5rem, 11vw, 7rem); }
+  #morning span { max-width: 28vw; }
+}
+@keyframes dawn { from { opacity: 0; } }
+
+#unsaved { padding: 0.6rem 0.8rem; border: 2px solid var(--persimmon-deep); border-radius: 6px; font-weight: 600; }
+#highlight { margin-top: 1.1rem !important; padding: 0.7rem 0.9rem; border-radius: 6px; background: var(--moon); font-weight: 600; line-height: 1.4; }
+#headline { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 1rem; margin-top: 1rem; font-variant-numeric: tabular-nums; }
+#headline dt { font-size: 0.85rem; color: var(--ink-soft); }
+#headline dd { font: 400 1.5rem/1.2 var(--display); }
+#tomorrow { margin-top: 1rem; padding: 0.8rem 1rem; border-radius: 6px; background: var(--ink); color: var(--cream); }
+#tomorrow h3 { font: 400 1.25rem/1.25 var(--display); color: var(--moon); }
+#tomorrow p { font-size: 0.95rem; line-height: 1.45; }
+#accounts { margin-top: 0.6rem; }
+#accounts summary { padding: 0.6rem 0; font-weight: 600; cursor: pointer; }
+#accounts #summary-rows { margin-top: 0; }
+#request { padding: 0.6rem 0.8rem; border-radius: 6px; background: var(--moon); line-height: 1.4; }
+#request strong { display: block; font: 400 1.05rem/1.3 var(--display); }
+#intro .request { display: inline-block; margin-top: 0.7rem; padding: 0.35rem 0.8rem; border-radius: 4px; background: var(--moon); color: var(--ink); font-size: 0.95rem; }
 #summary-rows { margin-top: 1.1rem; font-variant-numeric: tabular-nums; }
 #summary-rows div { display: flex; justify-content: space-between; padding: 0.4rem 0; border-bottom: 1px dashed #b9b3a4; }
 #summary-rows dd { font-weight: 600; }
@@ -381,7 +410,7 @@ button:not(.primary, :disabled):hover { background: rgb(27 34 51 / 0.08); }
 #summary.wide { width: min(58rem, calc(100% - 2rem)); }
 #summary.wide .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); gap: 0 2.5rem; }
 /* The night's totals stay beside the shop while it scrolls */
-@media (min-width: 800px) and (min-height: 600px) { #summary.wide #summary-rows { position: sticky; top: 0; align-self: start; } }
+@media (min-width: 800px) and (min-height: 600px) { #summary.wide #night { position: sticky; top: 0; align-self: start; } }
 #summary, #book { padding-bottom: 0; }
 :is(#summary, #book) > button.primary { position: sticky; bottom: 1.2rem; margin-bottom: 1.2rem; box-shadow: 0 0 0 1.2rem var(--paper); clip-path: inset(-1.2rem -1.8rem -1.2rem); }
 #shop { margin-top: 1.1rem; }
@@ -451,6 +480,9 @@ button:not(.primary, :disabled):hover { background: rgb(27 34 51 / 0.08); }
 [data-input='touch'] #receipt .drawer button { min-height: 2.75rem; place-content: center; border-radius: 5px; background: #ece2cc; }
 [data-input='touch'] #receipt .handover { flex-wrap: nowrap; }
 [data-input='touch'] #receipt .handover button { flex: 1; min-height: 2.75rem; justify-content: center; border-radius: 5px; background: #ece2cc; color: var(--ink); font-weight: 600; text-align: center; }
+[data-input='touch'] #receipt .cash .total { font-size: 1rem; }
+[data-input='touch'] #receipt .cash .total [lang] { white-space: nowrap; }
+[data-input='touch'] #receipt .handover [lang] { display: block; line-height: 1.25; }
 [data-input='touch'] #receipt .handover button:first-child { background: var(--persimmon-deep); color: #fff; }
 [data-input='touch'] :is(#talk, #where) { padding: 0.9rem 1.1rem; }
 [data-input='touch'] #talk .line { margin: 0.4rem 0 0.6rem; font-size: 1.05rem; }
@@ -520,7 +552,7 @@ button:not(.primary, :disabled):hover { background: rgb(27 34 51 / 0.08); }
 @media (prefers-reduced-motion: reduce) {
   #loading .cup i { animation: none; opacity: 0.3; }
   #loaded i, body:not([data-screen='loading']) #loading { transition: none; }
-  #pointer i { animation: none; }
+  #pointer i, #morning { animation: none; }
   .toast { animation-name: fade; }
   @keyframes fade { 0%, 100% { opacity: 0; } 8%, 80% { opacity: 1; } }
 }

@@ -1,13 +1,15 @@
 import * as THREE from 'three'
 import { AREAS, BOOK_REWARDS, BORN_BY, CASH_KEYS, DECOR, FLAVOURS, LOCKED, PRODUCTS, RULES, UPGRADES, WON, product, tx, type DecorId, type Text } from './data'
 import type { Customer, Prompt, Shift } from './game'
+import { KEEPSAKES, forecast, type KeepsakeId } from './extras'
+import type { Card } from './postcard'
 import { ending, type Purchase, type Save } from './save'
 import { CHAPTER_ONE, NIGHTS, REGULARS, TUTORIAL, type RegularId } from './story'
 import { TIPS } from './tips'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 
-export type Screen = 'loading' | 'title' | 'playing' | 'pause' | 'summary' | 'book' | 'failed'
+export type Screen = 'loading' | 'title' | 'playing' | 'pause' | 'morning' | 'summary' | 'book' | 'failed'
 export interface Settings { lang: 'both' | 'en' | 'ko'; quality: 'auto' | 'low' | 'medium' | 'high'; tips: 'on' | 'off'; sensitivity: number; volume: number; music: number }
 
 const KEY = 'ttowa25.settings'
@@ -89,8 +91,9 @@ export class UI {
   show(screen: Screen) {
     document.body.dataset.screen = screen
     if (screen !== 'loading') setTimeout(() => document.getElementById('loading')?.remove(), 600)
-    const focus = { title: 'start', pause: 'resume', summary: 'again', book: 'book-close', failed: 'reload' }[screen as string]
+    const focus = { title: 'start', pause: 'resume', morning: 'morning', summary: 'again', book: 'book-close', failed: 'reload' }[screen as string]
     if (focus) $(focus).focus({ preventScroll: true })
+    if (screen === 'summary') ($('accounts') as HTMLDetailsElement).open = false
     if (screen === 'pause') this.html('help-list', [...TUTORIAL, ...TIPS].map((x) => `<li>${pair((this.touch && x.touch) || x.text)}</li>`).join(''))
     if (screen === 'summary' || screen === 'book') $(screen).scrollTop = 0
   }
@@ -109,6 +112,12 @@ export class UI {
     $('restart').hidden = !started
     this.askRestart(false)
     $('best').innerHTML = started ? both(`Savings ${WON(save.money)}. Best night ${WON(save.best)}.`, `모은 돈 ${WON(save.money)}. 최고 기록 ${WON(save.best)}.`) : ''
+  }
+
+  /** Shows tonight's favour on the pause screen. */
+  request(s: Shift) {
+    const r = s.request
+    this.section('request', r ? `<strong>${both('A note from the manager', '점장님 쪽지')}</strong> ${pair(r.text)} <b>${r.done === r.goal ? both('Done!', '완료!') : `${r.done} / ${r.goal}`}</b>` : '')
   }
 
   /** Starting over deletes the save, so it takes a second press. */
@@ -135,7 +144,7 @@ export class UI {
     const el = $('intro')
     clearTimeout(this.introTimer)
     el.hidden = false
-    el.innerHTML = `<h2>${s.night <= NIGHTS.length ? both(`Night ${s.night}: ${s.plan.title.en}`, `${s.night}일차: ${s.plan.title.ko}`) : pair(s.plan.title)}</h2><p>${pair(s.plan.intro)}</p>`
+    el.innerHTML = `<h2>${s.night <= NIGHTS.length ? both(`Night ${s.night}: ${s.plan.title.en}`, `${s.night}일차: ${s.plan.title.ko}`) : pair(s.plan.title)}</h2><p>${pair(s.plan.intro)}</p>${s.request ? `<p class="request">${pair(s.request.text)}</p>` : ''}`
     // The first lesson is underneath, so the first night keeps this short
     const seconds = s.tutorial ? 4 : 7
     el.style.animationDuration = `${seconds}s`
@@ -205,7 +214,7 @@ export class UI {
       const left = s.changeDue - s.change
       pay = `<div class="cash"><div class="row"><span>${both('Cash given', '받은 돈')}</span><span>${WON(c.tender)}</span></div>
         <div class="row"><span>${both('Change to give', '거스름돈')}</span><span>${WON(s.changeDue)}</span></div>
-        <div class="row total${left < 0 ? ' over' : left ? '' : ' exact'}"><span>${left < 0 ? both('Too much', '더 많아요') : left ? both('Still to count', '더 셀 돈') : both('Exact', '딱 맞아요')}</span><span>${left ? WON(Math.abs(left)) : '✓'}</span></div>
+        <div class="row total${left < 0 ? ' over' : left ? '' : ' exact'}"><span>${left < 0 ? both('Too much', '더 많아요') : left ? both('Still to count', '남은 금액') : both('Exact', '딱 맞아요')}</span><span>${left ? WON(Math.abs(left)) : '✓'}</span></div>
         <div class="drawer">${CASH_KEYS.map((k, i) => button(i, String(i + 1), WON(k))).join('')}</div>
         <div class="handover">${button('give', 'Enter', both('Hand over', '건네기'))}${button('undo', '⌫', both('Take one back', '하나 빼기'))}</div></div>`
     } else if (s.allScanned) pay = `<div class="cash"><small>${both('Paying by card. Use the card reader.', '카드 결제예요. 카드 단말기를 사용하세요.')}</small></div>`
@@ -291,7 +300,34 @@ export class UI {
     }
   }
 
-  summary(s: Shift, early: boolean, save: Save, record: boolean) {
+  /** The one thing worth remembering about tonight. */
+  private highlight(s: Shift, added: KeepsakeId[]): Text {
+    const talked = Object.entries(s.warmth).filter(([, w]) => w > 0).map(([id]) => REGULARS[id as RegularId].name)
+    if (added.length) { const k = KEEPSAKES.find((k) => k.id === added.at(-1))!; return tx(`New on the board by the till: ${k.name.en}`, `계산대 옆 게시판에 새로 붙은 것: ${k.name.ko}`) }
+    if (s.reunited) return tx('Dana found her granny.', '다나가 할머니를 찾았어요.')
+    if (talked.length) return tx(`A good talk with ${talked.map((n) => n.en).join(' and ')}.`, `이야기를 나눈 단골: ${talked.map((n) => n.ko).join(', ')}`)
+    if (s.found.length) { const f = FLAVOURS.find((f) => f.id === s.found.at(-1))!; return tx(`Someone met their new favourite: ${f.name.en}.`, `누군가의 새 단골 라면: ${f.name.ko}`) }
+    if (s.stats.bowls) return tx(`${s.stats.bowls} bowls of ramyeon, all eaten warm.`, `따뜻하게 비운 라면 ${s.stats.bowls}그릇.`)
+    return tx('Another night behind the counter.', '오늘도 계산대에서 하룻밤을 보냈어요.')
+  }
+
+  /** The words for a postcard, in the language the player reads. Both languages at once would not fit. */
+  card(s: Shift, added: KeepsakeId[]): Card {
+    const say = (t: Text) => (this.settings.lang === 'ko' ? t.ko : t.en)
+    const { served, bowls } = s.stats
+    const [story, bowlLine] = [this.highlight(s, added), tx(`${bowls} bowls of ramyeon`, `라면 ${bowls}그릇`)]
+    return {
+      title: say(s.night <= NIGHTS.length ? tx(`Night ${s.night}: ${s.plan.title.en}`, `${s.night}일차: ${s.plan.title.ko}`) : s.plan.title),
+      lines: [say(tx(`${served} people looked after`, `손님 ${served}명과 함께`)), ...(bowls && !story.en.startsWith(String(bowls)) ? [say(bowlLine)] : [])],
+      note: say(story),
+    }
+  }
+
+  morning(s: Shift) {
+    $('morning').innerHTML = `<strong>6:00</strong><span>${s.plan.rain ? both('The rain has stopped. Good morning.', '비가 그쳤어요. 좋은 아침이에요.') : both('You made it to morning.', '아침까지 잘 버텼어요.')}</span>`
+  }
+
+  summary(s: Shift, early: boolean, save: Save, record: boolean, added: KeepsakeId[] = []) {
     const { stats } = s
     const [title, note] =
       early ? [tx('Clocked off early', '조기 퇴근'), tx('The morning shift will have questions. This night was not saved.', '아침 근무자가 궁금해하겠네요. 이번 밤은 저장되지 않았어요.')]
@@ -307,8 +343,16 @@ export class UI {
       ? `<h3>${last ? both('One year later', '일 년 뒤') : both('Six in the morning', '아침 여섯 시')}</h3>${lines.join('')}<p class="after">${last
         ? both('That is the end of the story. The nights go on for as long as you like, with a new season every other night.', '이야기는 여기까지예요. 밤 근무는 원하는 만큼 계속할 수 있고, 이틀에 한 번 새로운 계절이 찾아와요.')
         : both('They keep coming back. The next nights follow them through the year.', '단골들은 계속 찾아와요. 다음 밤부터는 한 해를 함께 보내게 돼요.')}</p>` : ''
+    $('highlight').hidden = early
+    $('highlight').innerHTML = pair(this.highlight(s, added))
+    $('headline').innerHTML = [[both('Served', '손님'), String(stats.served)], [both('Rating', '평점'), stats.ratings.length ? s.rating.toFixed(1) : '–'], [both('Profit', '순이익'), WON(s.profit)]].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')
+    const next = forecast(save.night)
+    $('tomorrow').hidden = early
+    $('tomorrow').innerHTML = `<h3>${both('Tomorrow', '내일')}: ${pair(next.title)}</h3><p>${pair(next.note)}</p>`
+    $('share').hidden = early
     const messes = s.seats.filter((x) => x.dirty).length + s.burners.filter((x) => x.dirty).length
     const rows: ([string, string, boolean?] | false)[] = [
+      !!s.request && [both("The manager's request", '점장님 부탁'), s.request.done === s.request.goal ? both('Done', '완료') : `${s.request.done} / ${s.request.goal}`],
       [both('Customers served', '응대한 손님'), String(stats.served)],
       [both('Left without buying', '그냥 나간 손님'), String(stats.lost)],
       [both('Customer rating', '손님 평점'), stats.ratings.length ? `${s.rating.toFixed(1)} / 5` : both('None yet', '아직 없음')],

@@ -1,7 +1,8 @@
 import {
   AREAS, BANTER, BOOK_REWARDS, BORN_BY, CHILD, CUSTOMERS, FLAVOURS, FRESH, GRANNY, LOCKED, PRODUCTS, RULES, TASTES, WISHES, WON, flavour, isNoodle, product, tx,
-  type CustomerType, type Fixture, type Model, type Noodle, type ProductId, type Text, type UpgradeId, type Wish,
+  type CustomerType, type Fixture, type Model, type DecorId, type Noodle, type ProductId, type Text, type UpgradeId, type Wish,
 } from './data'
+import { KEEPSAKES, REMARKS, requestFor, type KeepsakeId, type Request, type RequestId } from './extras'
 import {
   ASK_SPOT, BASE_SEATS, BURNERS, COOK_WAIT, CRATES, PUDDLES, QUEUE, SEATS, SEAT_PAIRS, SEAT_WAIT, SHELVES, STREET, beside, findPath, type Point, type Spot,
 } from './layout'
@@ -83,6 +84,7 @@ export type Action =
   | { t: 'breaker' }
   | { t: 'cat' }
   | { t: 'flavour'; pid: Noodle; v: number }
+  | { t: 'keepsake'; id: KeepsakeId | 'board' }
 
 /** `hold` is seconds the key must be held. `repeat` keeps firing while held. */
 export interface Prompt { text: Text; hold?: number; repeat?: boolean; disabled?: boolean }
@@ -116,7 +118,8 @@ export interface ShiftOptions {
   /** New products bought so far, flavours already in the book and decorations on show. */
   goods?: Iterable<ProductId>
   tasted?: Iterable<string>
-  decor?: number
+  decor?: Iterable<DecorId>
+  keepsakes?: Iterable<KeepsakeId>
   rng?: () => number
 }
 
@@ -164,6 +167,11 @@ export class Shift {
   atCounter = false
   /** Regulars who left before telling their story. */
   missed: RegularId[] = []
+  /** The manager's favour for tonight. */
+  request: Request | null
+  keepsakes: Set<KeepsakeId>
+  /** Dana found her granny, with some help. */
+  reunited = false
   stats = {
     revenue: 0, costs: 0, bonus: 0, fines: 0, served: 0, lost: 0, deals: 0, chats: 0, cleaned: 0, bowls: 0,
     parcels: 0, refused: 0, underage: 0, expiredSold: 0, helped: 0, ratings: [] as number[],
@@ -180,6 +188,9 @@ export class Shift {
   private petted = false
   private duets: Duet[] = []
   private heard = new Set<string>()
+  /** Lines used tonight, so nobody says the same thing twice until everything has been said. */
+  private used = new Set<Text>()
+  private decor: Set<DecorId>
   private startMood: number
   private rng: () => number
 
@@ -193,7 +204,10 @@ export class Shift {
     this.products = PRODUCTS.filter((p) => !(LOCKED as ProductId[]).includes(p.id) || goods.has(p.id))
     this.stock = Object.fromEntries(PRODUCTS.map((p) => [p.id, this.products.includes(p) ? RULES.startStock : 0])) as Record<ProductId, number>
     this.tasted = new Set(options.tasted)
-    this.startMood = Math.min(94, RULES.startMood + (options.decor ?? 0) * RULES.decorMood)
+    this.decor = new Set(options.decor)
+    this.keepsakes = new Set(options.keepsakes)
+    this.request = options.plan ? null : requestFor(this)
+    this.startMood = Math.min(94, RULES.startMood + this.decor.size * RULES.decorMood)
     this.cat = options.cat ? 'friend' : 'none'
     this.water = this.waterMax
     this.seats = SEATS.slice(0, this.upgrades.has('table') ? SEATS.length : BASE_SEATS).map(() => ({ user: 0, dirty: false }))
@@ -208,6 +222,10 @@ export class Shift {
     }
     const at = (fraction: number) => fraction * RULES.shiftSeconds
     for (const e of this.plan.events) this.pending.push({ at: at(e.at), run: () => this.trigger(e.id) })
+    // Favours that depend on who walks in always get enough chances, and one to spare
+    if (this.request?.id === 'taste') for (const f of [0.26, 0.46, 0.66]) this.pending.push({ at: at(f), run: () => { this.spawn({ plan: [this.pick(['ramyeon', 'cup'])] }).wish = this.makeWish() } })
+    if (this.request?.id === 'tidy') for (const f of [0.14, 0.3, 0.46, 0.62]) this.pending.push({ at: at(f), run: () => this.spawn({ plan: [this.pick(['ramyeon', 'cup'])] }) })
+    if (this.request?.id === 'deal') for (const f of [0.22, 0.42, 0.62]) this.pending.push({ at: at(f), run: () => this.spawn({ plan: [this.pick(this.promos)] }) })
     // Anyone who missed the cat gets another chance
     if (this.night > 2 && this.cat === 'none') this.pending.push({ at: at(0.32), run: () => this.trigger('cat') })
     for (const v of this.plan.visits) this.pending.push({ at: at(v.at), run: () => this.visit(v.who) })
@@ -386,6 +404,7 @@ export class Shift {
       if (choice === undefined) return
       const r = t.scene.replies[choice]
       this.learn('talk')
+      this.favour('regulars')
       this.warmth[t.who] += r.warmth
       t.answer = r.answer
       t.stage = 'answer'
@@ -407,6 +426,14 @@ export class Shift {
   learn(id: TipId) {
     this.learned.add(id)
     if (this.tip?.tip.id === id) { this.tip = null; this.tipRest = RULES.tipRest }
+  }
+
+  private favour(id: RequestId) {
+    const r = this.request
+    if (r?.id !== id || r.done === r.goal || ++r.done < r.goal) return
+    this.stats.bonus += RULES.requestBonus
+    this.sound('found')
+    this.toast(tx(`The manager will be pleased: +${WON(RULES.requestBonus)}`, `점장님이 좋아하시겠어요: +${WON(RULES.requestBonus)}`), 'good')
   }
 
   private updateTip(dt: number) {
@@ -503,6 +530,12 @@ export class Shift {
         if (this.cat === 'none') return null
         if (this.cat === 'waiting') return { text: tx('Give the cat a fish sausage', '고양이에게 어육 소시지 주기'), hold: 1 }
         return this.petted ? null : { text: tx('Pet the cat', '고양이 쓰다듬기'), hold: 0.6 }
+      case 'keepsake': {
+        const k = KEEPSAKES.find((k) => k.id === a.id)
+        if (k) return this.keepsakes.has(k.id) ? { text: k.note, disabled: true } : null
+        const n = this.keepsakes.size
+        return { text: n ? tx(`Keepsakes: ${n} of ${KEEPSAKES.length}`, `추억 게시판: ${KEEPSAKES.length}개 중 ${n}개`) : tx('An empty board. Something will turn up.', '빈 게시판. 곧 뭔가 붙겠지.'), disabled: true }
+      }
     }
   }
 
@@ -583,7 +616,7 @@ export class Shift {
           c.timer += 3
           this.stats.chats++
           this.learn('chat')
-          this.say(c, this.pick(c.type.chat.length ? c.type.chat : c.type.hello), 6)
+          this.say(c, this.fresh(c.type.chat.length ? c.type.chat : c.type.hello), 6)
         }
         c.speech = scene ? null : c.speech
         this.sound('chat')
@@ -650,6 +683,7 @@ export class Shift {
       case 'dropoff':
         this.held = null
         this.learn('delivery')
+        this.favour('delivery')
         this.sound('lift')
         if (++this.delivered === CRATES.length) {
           this.stats.bonus += RULES.deliveryBonus
@@ -770,7 +804,9 @@ export class Shift {
         this.sound('powerdown')
         break
       case 'craving':
-        if (!this.learned.has('suggest')) this.spawn({ type: CUSTOMERS[1], plan: ['cup'], pay: 'card' }).wish = WISHES[0]
+        // The first one deserves the player's full attention
+        if (this.queue.length > 1) this.pending.push({ at: this.time + 10, run: () => this.trigger('craving') })
+        else if (!this.learned.has('suggest')) this.spawn({ type: CUSTOMERS[1], plan: ['cup'], pay: 'card' }).wish = WISHES[0]
         break
       case 'cat':
         if (this.cat === 'none') { this.cat = 'waiting'; this.sound('meow') }
@@ -864,6 +900,7 @@ export class Shift {
     this.stats.helped++
     this.stats.bonus += RULES.tip
     this.learn('suggest')
+    this.favour('taste')
     this.say(c, tx('That is exactly it. How did you know?', '바로 그거예요. 어떻게 아셨어요?'))
     if (this.tasted.has(f.id)) { this.sound('chat'); return }
     this.tasted.add(f.id)
@@ -1042,6 +1079,7 @@ export class Shift {
           this.leave(child, c.dest!)
           if (!kind) return
           this.stats.helped++
+          this.reunited = true
           for (const x of this.customers) x.mood = Math.min(100, x.mood + 8)
           this.toast(tx('Dana is back with her granny', '다나가 할머니를 다시 만났어요'), 'good')
         } })
@@ -1049,7 +1087,7 @@ export class Shift {
       }
       case 'fetch': {
         const pid = this.missedDeal(c)
-        if (pid && this.stock[pid] > 0) this.takeFrom(c, pid)
+        if (pid && this.stock[pid] > 0) { this.takeFrom(c, pid); this.favour('deal') }
         c.phase = 'return'
         this.go(c, QUEUE[0])
         break
@@ -1077,7 +1115,7 @@ export class Shift {
         if (!this.power) break
         if (c.timer === this.cookSeconds) this.sound('sizzle')
         if ((c.timer -= dt) > 0) break
-        this.burners[c.burner] = { user: 0, dirty: !c.regular && this.rng() < 0.32 }
+        this.burners[c.burner] = { user: 0, dirty: !c.regular && this.messy(0.32) }
         c.burner = -1
         this.stats.bowls++
         c.phase = 'seat'
@@ -1108,7 +1146,7 @@ export class Shift {
           c.speech = null
           break
         }
-        this.seats[c.seat] = { user: 0, dirty: !c.regular && this.rng() < 0.65 }
+        this.seats[c.seat] = { user: 0, dirty: !c.regular && this.messy(0.65) }
         c.seat = -1
         this.leave(c)
         break
@@ -1150,8 +1188,16 @@ export class Shift {
 
   private greeting(c: Customer): Text {
     if (c.parcel === 'waiting') return tx('I would like to send this parcel.', '이 택배 좀 보내려고요.')
-    if (!c.regular && this.season && this.rng() < 0.5) return this.pick(this.season.hello)
-    if (!c.regular) return this.pick(c.type.hello)
+    if (!c.regular) {
+      if (this.season && this.rng() < 0.35) return this.fresh(this.season.hello)
+      const { rain, season } = this.plan
+      const now = {
+        rain, snow: season === 'snow' || season === 'christmas', heat: season === 'heat', cat: this.cat === 'friend', hour: RULES.startHour + (this.time / RULES.shiftSeconds) * RULES.shiftHours,
+        buys: (...pids: ProductId[]) => c.basket.some((i) => pids.includes(i.pid)), shown: (id: DecorId) => this.decor.has(id),
+      }
+      const remarks = REMARKS.filter((r) => !this.used.has(r.line) && r.when(now)).map((r) => r.line)
+      return this.fresh(remarks.length && this.rng() < 0.65 ? remarks : c.type.hello)
+    }
     const list = REGULARS[c.regular].greetings
     return list[Math.min(this.scenes[c.regular], list.length - 1)]
   }
@@ -1265,7 +1311,13 @@ export class Shift {
     return true
   }
 
-  private clean() { this.stats.cleaned++; this.learn('clean'); this.sound('wipe') }
+  /** Whether someone leaves a mess. Always, while a tidying favour still needs one. */
+  private messy(chance: number): boolean {
+    const r = this.request
+    const waiting = [...this.seats, ...this.burners].filter((x) => x.dirty).length + this.puddles.filter(Boolean).length
+    return this.rng() < chance || (r?.id === 'tidy' && r.done + waiting < r.goal)
+  }
+  private clean() { this.stats.cleaned++; this.learn('clean'); this.favour('tidy'); this.sound('wipe') }
   private boxCost(pid: ProductId, count: number) { return Math.round((product(pid).price * RULES.wholesale * count) / 10) * 10 }
   private say(c: Customer, text: Text, seconds = 3.5) {
     c.speech = text
@@ -1274,6 +1326,13 @@ export class Shift {
   }
 
   private voice(c: Customer, text: Text) { this.events.push({ t: 'voice', id: c.id, model: c.model, length: text.ko.length }) }
+  /** A line nobody has said tonight, if there is one left. */
+  private fresh(lines: readonly Text[]): Text {
+    const unused = lines.filter((l) => !this.used.has(l))
+    const line = this.pick(unused.length ? unused : lines)
+    this.used.add(line)
+    return line
+  }
   private pick<T>(list: readonly T[]): T { return list[Math.floor(this.rng() * list.length)] }
   private effect(effect: Effect) { this.events.push({ t: 'effect', effect }) }
   private sound(name: SoundName) { this.events.push({ t: 'sound', name }) }
