@@ -33,7 +33,7 @@ Collect all 18 flavours in the flavour book:
 | --- | --- | --- | --- |
 | WASD or arrows | Walk | Left thumb | Walk |
 | Mouse | Look | Drag anywhere else | Look |
-| E or click | Use what you're looking at (hold for some jobs) | Tap | Scan, take or talk |
+| E or click | Use what you're looking at (hold for some jobs) | Tap it, or its label | Scan, take or talk |
 | 1 to 4, Enter, Backspace | Count change, hand it over, start again | Press and hold | Stock, clean or refill |
 | 1 to 3 | Answer, reply or give directions | On-screen buttons | Change, replies and pause |
 | B | Flavour book | | |

@@ -246,20 +246,40 @@ async function boot() {
     command(button.dataset.do!)
   })
   const use = document.getElementById('use')!
-  use.addEventListener('pointerdown', (e) => { if (screen !== 'playing') return; e.preventDefault(); finger = null; press() })
+  /** Keeps to whatever the label is showing, even if a finger picked it out rather than the middle of the screen. */
+  const pressShown = () => { if (finger) finger.until = Infinity; press() }
+  use.addEventListener('pointerdown', (e) => { if (screen !== 'playing') return; e.preventDefault(); pressShown() })
   for (const name of ['pointerup', 'pointercancel', 'pointerleave']) use.addEventListener(name, release)
 
   const touch = new Touch(canvas, player, {
     playing: () => screen === 'playing',
-    hold: (p) => { finger = { at: new THREE.Vector2(p.x, p.y), until: Infinity }; press() },
-    tap: (p) => tap(p),
+    label: (x, y) => {
+      const { left, right, top, bottom } = document.getElementById('prompt')!.getBoundingClientRect()
+      return right > left && x > left - 8 && x < right + 8 && y > top - 8 && y < bottom + 8
+    },
+    hold: (p, label) => {
+      if (label) {
+        // The label sits where people drag to look around, so quick jobs wait for the finger to lift
+        const shown = shift.talk ? null : aim()
+        if (!shown?.prompt.hold && !shown?.prompt.repeat) return false
+        pressShown()
+        return true
+      }
+      finger = { at: new THREE.Vector2(p.x, p.y), until: Infinity }
+      press()
+      return true
+    },
+    tap: (p, label) => tap(p, label),
     release,
   })
-  const tap = (p: Point) => {
+  const tap = (p: Point, label: boolean) => {
     if (shift.talk) { if (shift.talk.stage !== 'replies') shift.advanceTalk(); return }
-    const at = new THREE.Vector2(p.x, p.y)
+    const at = label ? finger?.at ?? centre : new THREE.Vector2(p.x, p.y)
     const found = aim(at)
-    if (!found || found.prompt.disabled || found.prompt.hold) { finger = { at, until: performance.now() + 1400 }; return }
+    if (!found || found.prompt.disabled || found.prompt.hold) {
+      if (at !== centre) finger = { at, until: performance.now() + 1400 }
+      return
+    }
     act(found.action)
   }
   const act = (action: Action) => { world.reach(action); shift.perform(action) }

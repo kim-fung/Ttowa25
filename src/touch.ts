@@ -5,10 +5,12 @@ export interface Point { x: number; y: number }
 
 interface Hooks {
   playing: () => boolean
+  /** Whether a finger landed on the label that says what can be done. */
+  label: (x: number, y: number) => boolean
   /** A quick tap on something. */
-  tap: (at: Point) => void
-  /** A finger resting on something. */
-  hold: (at: Point) => void
+  tap: (at: Point, label: boolean) => void
+  /** A finger resting on something. False leaves it free to become a tap or a look around. */
+  hold: (at: Point, label: boolean) => boolean
   release: () => void
 }
 
@@ -21,7 +23,7 @@ const LOOK = 2.3
 export class Touch {
   private stick: { id: number; x: number; y: number } | null = null
   private looks = new Map<number, { x: number; y: number }>()
-  private starts = new Map<number, { x: number; y: number; at: number; moved: boolean; timer: number; holding: boolean }>()
+  private starts = new Map<number, { x: number; y: number; at: number; label: boolean; moved: boolean; timer: number; holding: boolean }>()
   private base = document.getElementById('stick')!
   private knob = this.base.firstElementChild as HTMLElement
   private player: Player
@@ -34,11 +36,12 @@ export class Touch {
       // Otherwise the browser follows up with a pretend mouse click
       e.preventDefault()
       dom.setPointerCapture(e.pointerId)
-      const thumb = !this.stick && e.clientX < innerWidth * 0.42 && e.clientY > innerHeight * 0.42
+      const label = hooks.label(e.clientX, e.clientY)
+      const thumb = !label && !this.stick && e.clientX < innerWidth * 0.42 && e.clientY > innerHeight * 0.42
       if (thumb) { this.stick = { id: e.pointerId, x: e.clientX, y: e.clientY }; this.draw(e.clientX, e.clientY) }
       else this.looks.set(e.pointerId, { x: e.clientX, y: e.clientY })
-      const start = { x: e.clientX, y: e.clientY, at: e.timeStamp, moved: false, holding: false, timer: 0 }
-      start.timer = window.setTimeout(() => { if (!start.moved && !thumb) { start.holding = true; hooks.hold(spot(e)) } }, REST_MS)
+      const start = { x: e.clientX, y: e.clientY, at: e.timeStamp, label, moved: false, holding: false, timer: 0 }
+      start.timer = window.setTimeout(() => { if (!start.moved && !thumb) start.holding = hooks.hold(spot(e), label) }, REST_MS)
       this.starts.set(e.pointerId, start)
     })
     dom.addEventListener('pointermove', (e) => {
@@ -61,7 +64,7 @@ export class Touch {
       if (thumb) this.letGo()
       if (start.holding) hooks.release()
       // However long it took, a still finger that never became a press is a tap. A resting walking thumb is not.
-      else if (!cancelled && !start.moved && (!thumb || e.timeStamp - start.at < REST_MS)) hooks.tap(spot(e))
+      else if (!cancelled && !start.moved && (!thumb || e.timeStamp - start.at < REST_MS)) hooks.tap(spot(e), start.label)
     }
     dom.addEventListener('pointerup', (e) => end(e, false))
     dom.addEventListener('pointercancel', (e) => end(e, true))

@@ -440,6 +440,7 @@ button:not(.primary, :disabled):hover { background: rgb(27 34 51 / 0.08); }
 [data-input='touch'] #hud:has(:is(#talk, #where, #idcard):not([hidden])) :is(#stick, #use) { visibility: hidden; }
 /* The lesson waits while someone is talking, so it never hides their face */
 [data-input='touch'] #hud:has(:is(#talk, #where, #idcard):not([hidden])) #lesson { visibility: hidden; }
+[data-input='touch'] #prompt:not(.info) { min-height: 2.75rem; }
 [data-input='touch'] #prompt { font-size: 0.88rem; padding-left: 0.85rem; max-width: calc(100vw - 1.5rem); }
 [data-input='touch'] #toasts { bottom: calc(var(--bottom) + 7.5rem); width: max-content; max-width: calc(100vw - 2rem); font-size: 0.85rem; }
 [data-input='touch'] #carrying { max-width: calc(100vw - 16rem); font-size: 0.85rem; white-space: normal; text-align: center; text-wrap: balance; }
