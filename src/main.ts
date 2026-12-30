@@ -8,6 +8,7 @@ import { SNOW_SONG, Sound } from './audio'
 import { CASH_KEYS } from './data'
 import { Shift, type Action, type Prompt } from './game'
 import { HANDHELD } from './paint'
+import { Pace, ladder, type Step } from './pace'
 import { Player } from './player'
 import { afterShift, arrange, buy, loadSave, newSave, perks, storeSave } from './save'
 import type { KeepsakeId } from './extras'
@@ -21,6 +22,8 @@ const REPEAT_SECONDS = 0.16
 /** Screens of 120 Hz and up skip frames evenly, landing between 60 and 90 a second. Slower ones show every frame. */
 const FRAME_GAP = 9
 const TILL = new THREE.Vector3(3.6, 1.6, 1.6)
+const PACE_KEY = 'ttowa25.pace'
+const readPace = () => { try { const n = localStorage.getItem(PACE_KEY); return n === null ? null : Number(n) } catch { return null } }
 const ui = new UI()
 
 declare const __GLYPHS__: string
@@ -71,16 +74,16 @@ async function boot() {
   let targetKey = ''
   let stride = 0
 
-  /* Picture quality. Automatic mode trades sharpness for a steady frame rate. */
-  const sharpest = Math.min(devicePixelRatio, HANDHELD ? 1.5 : 1.75)
-  let scale = sharpest
-  /** Where each setting starts. Only Automatic moves from there, and only Low goes without shadows. */
-  const SHARPNESS = { auto: HANDHELD ? Math.min(devicePixelRatio, 1.2) : sharpest, low: 0.7, medium: Math.min(devicePixelRatio * 0.85, 1.25), high: Math.min(devicePixelRatio, 2) }
+  /* Picture quality. Automatic trades sharpness, then shadows, for smooth movement, and remembers what suited this device. */
+  const steps = ladder(Math.min(devicePixelRatio, HANDHELD ? 1.5 : 1.75))
+  const usual = HANDHELD ? Math.max(0, steps.findIndex((s) => s.sharp <= 1.2)) : 0
+  let pace = new Pace(steps, readPace() ?? usual)
+  let scale = pace.step.sharp
+  /** The settings that never move. Only Low goes without shadows. */
+  const SHARPNESS = { low: 0.7, medium: Math.min(devicePixelRatio * 0.85, 1.25), high: Math.min(devicePixelRatio, 2) }
   let picture = ''
   /** Frames still to draw behind a menu, where nothing moves. */
   let stale = 0
-  let frames = 0
-  let elapsed = 0
   /** Upright phones get a taller view, so the store stays as wide as it is on a desk. */
   const fitView = () => {
     camera.aspect = innerWidth / innerHeight
@@ -93,25 +96,24 @@ async function boot() {
     fitView()
     stale = 2
   }
+  const show = (step: Step) => {
+    scale = step.sharp
+    world.setDetail(step.shadows)
+    resize()
+  }
   const watchSpeed = (dt: number) => {
     if (ui.settings.quality !== 'auto') return
-    frames++
-    if ((elapsed += dt) < 1.5) return
-    const fps = frames / elapsed
-    frames = elapsed = 0
-    // Drawing time follows the number of pixels, so one step usually lands close to the right sharpness
-    const next = fps < 45 ? Math.max(0.6, scale * Math.max(0.6, Math.sqrt(fps / 55))) : fps > 57 ? Math.min(sharpest, scale * 1.08) : scale
-    if (Math.abs(next - scale) > 0.02) { scale = next; resize() }
-    // Still slow at the lowest sharpness, so shadows go too
-    else if (fps < 28 && scale <= 0.62) world.setDetail(false)
+    if (!pace.frame(dt)) return
+    try { localStorage.setItem(PACE_KEY, String(pace.level)) } catch { /* Worked out again next time. */ }
+    show(pace.step)
   }
   const apply = () => {
     const { quality, sensitivity, volume, music } = ui.settings
     if (quality !== picture) {
+      // Choosing Automatic again gives it a fresh start
+      if (picture && quality === 'auto') pace = new Pace(steps, usual)
       picture = quality
-      scale = SHARPNESS[quality]
-      world.setDetail(quality !== 'low')
-      resize()
+      show(quality === 'auto' ? pace.step : { sharp: SHARPNESS[quality], shadows: quality !== 'low' })
     }
     player.sensitivity = sensitivity
     sound.volume = volume

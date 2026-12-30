@@ -72,6 +72,9 @@ export class World {
   private skylight = new THREE.HemisphereLight('#8fa6d8', '#3c3f49', 0.75)
   private lamps: { light: THREE.PointLight; power: number; inside: boolean }[] = []
   private ceiling: THREE.DirectionalLight[] = []
+  /** Shadows still to redraw after a shelf changed, and seconds until the next one. */
+  private redraw = 0
+  private rest = 0
   private traffic = { x: 60, wait: 14 }
   /** Where the player was, and which way they last walked. */
   private last = { x: 0, z: 0 }
@@ -107,6 +110,7 @@ export class World {
 
   /** Phones can throw away everything drawn on the graphics chip. Painted textures come back by themselves, but light does not. */
   restore() {
+    this.castAll()
     const { env, inside, outside, glassIn, glassOut } = this.m
     environments(this.renderer, env.targets)
     inside.floor.envMap = glassIn.envMap = inside.mirror.envMap = inside.steel.envMap = env.inside
@@ -128,7 +132,7 @@ export class World {
     for (const g of showing) g.visible = false
     this.hands.group.visible = false
     this.stock.show(Object.fromEntries(PRODUCTS.map((p) => [p.id, 12])) as Record<ProductId, number>)
-    this.renderer.shadowMap.needsUpdate = true
+    this.castAll()
     const store = pmrem.fromScene(this.scene, 0, 0.05, 90, { size: 512, position: storeCentre }).texture
     const road = pmrem.fromScene(this.scene, 0, 0.05, 90, { size: 512, position: roadCentre }).texture
     for (const g of showing) g.visible = true
@@ -155,6 +159,7 @@ export class World {
       const light = new THREE.DirectionalLight('#fffaf0', 1)
       light.position.set(s * 3.4, 7, s * 5.2)
       light.castShadow = true
+      light.shadow.autoUpdate = false
       light.shadow.mapSize.setScalar(HANDHELD ? 1024 : 2048)
       light.shadow.radius = HANDHELD ? 3 : 6
       light.shadow.blurSamples = 13
@@ -442,7 +447,7 @@ export class World {
   /** Puts out the chosen decorations and keepsakes, and dresses the store for the time of year. */
   dress(shown: readonly DecorId[], s: Shift, keepsakes: readonly KeepsakeId[]) {
     this.board.show(keepsakes)
-    if (this.decor.show(shown, s.plan.season)) this.renderer.shadowMap.needsUpdate = true
+    if (this.decor.show(shown, s.plan.season)) this.castAll()
   }
 
   /** Plays out something that just happened at the till. */
@@ -459,12 +464,27 @@ export class World {
   setDetail(high: boolean) {
     if (this.ceiling[0].castShadow === high) return
     for (const l of this.ceiling) l.castShadow = high
+    this.castAll()
+  }
+
+  private castAll() {
+    for (const l of this.ceiling) l.shadow.needsUpdate = true
     this.renderer.shadowMap.needsUpdate = true
+  }
+
+  /** A shadow costs about as much as a whole frame, so shelf changes redraw one light at a time, with a rest in between. */
+  private castNext(dt: number) {
+    if (this.stock.changed) { this.stock.changed = false; this.redraw = this.ceiling.length }
+    this.rest -= dt
+    if (!this.redraw || this.rest > 0) return
+    this.ceiling[--this.redraw].shadow.needsUpdate = true
+    this.renderer.shadowMap.needsUpdate = true
+    this.rest = this.redraw ? 0.3 : 3
   }
 
   sync(s: Shift, player: { x: number; z: number; walked: number }, t: number, dt: number, doing: Action | null = null) {
     this.stock.show(s.stock, (pid) => s.onSale(pid))
-    if (this.stock.changed) { this.stock.changed = false; this.renderer.shadowMap.needsUpdate = true }
+    this.castNext(dt)
     this.drawTags(s)
     this.light(s.power, dt)
     this.syncGuests(s, player, dt)
