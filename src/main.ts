@@ -319,6 +319,16 @@ async function boot() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); wakeUp() } })
   document.getElementById('start')!.addEventListener('click', start)
   document.getElementById('again')!.addEventListener('click', () => { if (performance.now() > woke + 500) start() })
+  document.getElementById('home')!.addEventListener('click', () => {
+    if (performance.now() < woke + 500) return
+    // A fresh night, so nobody is left standing in the store from the last one
+    shift = new Shift(perks(save))
+    world.reset()
+    world.dress(save.shown, shift, save.keepsakes)
+    ui.title(save)
+    document.getElementById('title')!.scrollTop = 0
+    go('title')
+  })
   document.getElementById('resume')!.addEventListener('click', resume)
   document.getElementById('quit')!.addEventListener('click', () => finish(true))
   document.getElementById('restart')!.addEventListener('click', (e) => {

@@ -330,7 +330,7 @@ body:not([data-screen='loading']) #loading { opacity: 0; visibility: hidden; tra
 #title h1 > [lang] { display: block; margin-bottom: 0.1em; color: var(--persimmon); font-size: 2.5em; line-height: 1; }
 #title > p { margin-top: 1.2rem; max-width: 36ch; font-size: 1.05rem; text-wrap: pretty; }
 #title .keys { display: grid; gap: 0.55rem; margin-top: 1.5rem; }
-#title .keys div { display: grid; grid-template-columns: 9rem 1fr; align-items: center; }
+#title .keys div { display: grid; grid-template-columns: 10rem 1fr; align-items: center; }
 #title .keys dt { display: flex; gap: 0.25rem; align-items: center; }
 #best:empty { display: none; }
 body[data-input='touch'] .for-keys, body:not([data-input='touch']) .for-touch { display: none !important; }
