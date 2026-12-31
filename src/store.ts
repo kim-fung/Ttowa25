@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { Builder } from './build'
 import { BORN_BY, FLAVOURS, PRODUCTS, RULES, TASTES, type Product } from './data'
 import {
-  BASKETS, BINS, BREAKER, BURNERS, COOLER, COUNTER, CRATE, CRATE_TIERS, CUBBIES, CUBBY, CUP_TABLE, DOOR, DROPOFF, ENDS, FREEZER, FRIDGE, GONDOLA_A, GONDOLA_B, GONDOLA_C, HOT_CASE, LIBRARY, RACK, SEATS, STATION, WALLS,
+  BASKETS, BINS, BREAKER, BURNERS, CARD_READER, COOLER, COUNTER, CRATE, CRATE_TIERS, CUBBIES, CUBBY, CUP_TABLE, DOOR, DROPOFF, ENDS, FREEZER, FRIDGE, GONDOLA_A, GONDOLA_B, GONDOLA_C, HOT_CASE, LIBRARY, RACK, SEATS, STATION, WALLS,
   WALL_RACK, WATER_STACK, WINDOW_BAR, crateSpot,
 } from './layout'
 import { CEILING, type Materials } from './materials'
@@ -368,28 +368,39 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
   b.round(gloss, DARK, 0.04, 0.22, 0.06, 3.76, 1.1, 2.75)
   b.round(gloss, DARK, 0.03, 0.32, 0.48, 3.72, 1.28, 2.75, 0.012, { rz: 0.12 })
   b.round(steel, '#3f444b', 0.42, 0.13, 0.42, 3.76, 0.86, 2.75, 0.01)
-  b.round(gloss, '#22262b', 0.1, 0.03, 0.12, 3.84, 0.99, 2.28, 0.012)
-  b.round(gloss, '#2d3238', 0.03, 0.09, 0.07, 3.87, 1.03, 2.28, 0.01, { rz: -0.2 })
+  // Barcode scanner on its stand, looking down at the goods
+  b.lathe(gloss, '#22262b', [[0, 0], [0.058, 0], [0.056, 0.014], [0.02, 0.022], [0, 0.022]], 3.85, 0.973, 2.28, 24)
+  b.tube(gloss, '#2d3238', 0.013, 0.017, 0.12, 3.855, 1.045, 2.28, { rz: -0.1 }, 12)
+  b.round(gloss, '#2d3238', 0.12, 0.042, 0.066, 3.83, 1.115, 2.28, 0.016, { rz: 0.3 })
+  b.box(glow, '#ff5a4a', 0.004, 0.018, 0.046, 3.7725, 1.0975, 2.28, { rz: 0.3 })
   // Receipt printer
   b.round(gloss, '#e9e7e1', 0.17, 0.12, 0.15, 3.86, 1.03, 3.14, 0.02)
   b.box(matte, '#1b1d20', 0.02, 0.006, 0.1, 3.85, 1.0915, 3.14)
   b.box(glow, '#59e08a', 0.004, 0.008, 0.012, 3.946, 1.06, 3.19)
-  // Card terminal
-  b.round(gloss, '#24282e', 0.17, 0.04, 0.1, 3.55, 1.005, 0.55, 0.014, { rz: -0.3 })
-  b.box(glow, '#9fe0c4', 0.06, 0.004, 0.075, 3.51, 1.014, 0.55, { rz: -0.3 })
-  for (let i = 0; i < 9; i++) b.round(gloss, i === 8 ? '#3aa35c' : '#dfe2e4', 0.012, 0.006, 0.016, 3.56 + Math.floor(i / 3) * 0.018, 1.03 + Math.floor(i / 3) * 0.0056, 0.525 + (i % 3) * 0.025, 0.002, { rz: 0.3 })
+  // Card terminal, sloping down towards the clerk. Everything on its face shares the slope, `u` along it and `h` above it.
+  const slope = -0.3
+  const face = (u: number, h: number) => [CARD_READER.x + u * Math.cos(slope) - h * Math.sin(slope), 1.022 + u * Math.sin(slope) + h * Math.cos(slope)] as const
+  const key = (color: string, u: number, dz: number, w: number) => b.round(gloss, color, 0.0135, 0.007, w, ...face(u, 0.019), CARD_READER.z + dz, 0.002, { rz: slope })
+  b.round(gloss, '#1b1e22', 0.1, 0.05, 0.088, CARD_READER.x - 0.05, 0.999, CARD_READER.z, 0.01)
+  b.round(gloss, '#2b3037', 0.2, 0.034, 0.108, ...face(0, 0), CARD_READER.z, 0.012, { rz: slope })
+  b.box(gloss, '#101317', 0.074, 0.003, 0.092, ...face(-0.052, 0.0175), CARD_READER.z, { rz: slope })
+  b.box(glow, '#a9e6cc', 0.06, 0.002, 0.078, ...face(-0.052, 0.0195), CARD_READER.z, { rz: slope })
+  for (const [u, w] of [[-0.066, 0.05], [-0.044, 0.032]]) b.box(matte, '#1f5a4d', 0.007, 0.0015, w, ...face(u, 0.0208), CARD_READER.z, { rz: slope })
+  for (let i = 0; i < 9; i++) key('#dfe2e4', 0.002 + Math.floor(i / 3) * 0.0195, (i % 3 - 1) * 0.029, 0.023)
+  ;['#d2453a', '#e8b23a', '#3aa35c'].forEach((c, i) => key(c, 0.0635, (i - 1) * 0.029, 0.023))
+  b.box(matte, '#08090a', 0.004, 0.007, 0.064, ...face(0.0995, 0), CARD_READER.z, { rz: slope })
   // Gum, mints and candy in a small rack
   const sweets = ['#2f9e6b', '#d63b4f', '#3b7dd8', '#f2b632', '#8b4fc0', '#f0793a', '#25b3b3']
   for (let t = 0; t < 3; t++) {
-    b.box(steel, '#c8ccd0', 0.16, 0.012, 0.62, 3.3 + t * 0.05, 1 + t * 0.075, 3.45)
-    for (let i = 0; i < 13; i++) b.round(gloss, sweets[(i * 3 + t * 2) % 7], 0.075, 0.05, 0.036, 3.31 + t * 0.05, 1.032 + t * 0.075, 3.17 + i * 0.0465, 0.006)
+    b.box(steel, '#c8ccd0', 0.16, 0.012, 0.62, 3.3 + t * 0.05, 1 + t * 0.075, -0.02)
+    for (let i = 0; i < 13; i++) b.round(gloss, sweets[(i * 3 + t * 2) % 7], 0.075, 0.05, 0.036, 3.31 + t * 0.05, 1.032 + t * 0.075, -0.3 + i * 0.0465, 0.006)
   }
   // Lollipops, chocolate, a charity box and a scale for parcels
-  b.tube(gloss, '#f2b632', 0.035, 0.05, 0.12, 3.36, 1.035, 2.98)
+  b.tube(gloss, '#f2b632', 0.035, 0.05, 0.12, 3.34, 1.035, 0.42)
   for (let i = 0; i < 22; i++) {
     const [a, y] = [i * 2.4, 1.12 + (i % 5) * 0.045]
-    b.ball(gloss, sweets[i % 7], 0.018, 3.36 + Math.cos(a) * 0.062, y, 2.98 + Math.sin(a) * 0.062)
-    b.box(matte, '#ffffff', 0.004, 0.07, 0.004, 3.36 + Math.cos(a) * 0.042, y - 0.035, 2.98 + Math.sin(a) * 0.042)
+    b.ball(gloss, sweets[i % 7], 0.018, 3.34 + Math.cos(a) * 0.062, y, 0.42 + Math.sin(a) * 0.062)
+    b.box(matte, '#ffffff', 0.004, 0.07, 0.004, 3.34 + Math.cos(a) * 0.042, y - 0.035, 0.42 + Math.sin(a) * 0.042)
   }
   for (let i = 0; i < 4; i++) {
     b.round(matte, ['#6b2430', '#f0b64a', '#2f7d4a', '#d9727a'][i], 0.13, 0.075, 0.17, 3.3, 1.01, 2.02 + i * 0.19, 0.006)
@@ -398,22 +409,29 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
   b.round(steel, '#c9ced3', 0.34, 0.05, 0.34, 5.77, 0.985, 2.6, 0.012)
   b.box(steel, '#e3e6e8', 0.3, 0.008, 0.3, 5.77, 1.015, 2.6)
   b.box(glow, '#9fe0c4', 0.004, 0.022, 0.08, 5.598, 0.985, 2.6)
-  b.round(gloss, '#e4788e', 0.11, 0.14, 0.11, 3.34, 1.045, 0.24, 0.02)
-  // Warm case for fried chicken, filled from behind the counter and emptied from the aisles
+  b.round(gloss, '#e4788e', 0.13, 0.15, 0.11, 3.76, 1.049, -0.2, 0.02)
+  b.box(matte, '#6d2536', 0.05, 0.003, 0.008, 3.76, 1.1245, -0.2)
+  for (const side of [-1, 1]) sign(print, 0.1, 0.066, 700, (g, w, h) => {
+    g.fillStyle = '#fff6f0'
+    g.fillRect(0, 0, w, h)
+    text(g, '사랑의 동전', w / 2, h * 0.36, h * 0.34, '#b8324f', { max: w * 0.9 })
+    text(g, 'Spare change', w / 2, h * 0.74, h * 0.2, '#b8324f', { max: w * 0.9 })
+  }, 3.76, 1.05, -0.2 + side * 0.0562, side < 0 ? Math.PI : 0)
+  // Warm case for fried chicken, filled from behind the counter and emptied from in front
   const [hx, hz] = [(HOT_CASE.x0 + HOT_CASE.x1) / 2, (HOT_CASE.z0 + HOT_CASE.z1) / 2]
-  b.round(steel, '#d9dcde', 0.77, 0.08, 0.45, hx, 1.012, hz, 0.012)
-  b.box(steel, '#b9bec2', 0.74, 0.008, 0.41, hx, 1.3, hz)
-  b.box(steel, '#c8ccd0', 0.006, 0.44, 0.4, hx, 1.275, hz)
+  b.round(steel, '#d9dcde', 0.45, 0.08, 0.77, hx, 1.012, hz, 0.012)
+  b.box(steel, '#b9bec2', 0.41, 0.008, 0.74, hx, 1.3, hz)
+  b.box(steel, '#c8ccd0', 0.4, 0.44, 0.006, hx, 1.275, hz)
   for (const x of [HOT_CASE.x0 + 0.01, HOT_CASE.x1 - 0.01]) for (const z of [HOT_CASE.z0 + 0.01, HOT_CASE.z1 - 0.01]) b.box(steel, '#a6abb0', 0.014, 0.46, 0.014, x, 1.275, z)
-  for (const y of [1.294, 1.498]) b.box(glow, '#ffd08a', 0.7, 0.005, 0.05, hx, y, hz)
-  b.round(gloss, '@main', 0.78, 0.085, 0.46, hx, 1.543, hz, 0.015)
+  for (const y of [1.294, 1.498]) b.box(glow, '#ffd08a', 0.05, 0.005, 0.7, hx, y, hz)
+  b.round(gloss, '@main', 0.46, 0.085, 0.78, hx, 1.543, hz, 0.015)
   for (const side of [-1, 1]) sign(lit, 0.72, 0.07, 640, (g, w, h) => {
     g.fillStyle = BRAND.main
     g.fillRect(0, 0, w, h)
     text(g, '갓 튀긴 치킨', w * 0.04, h * 0.54, h * 0.72, '#fff', { align: 'left', max: w * 0.5 })
     text(g, 'Hot chicken', w * 0.96, h * 0.55, h * 0.56, '#ffe45c', { align: 'right', max: w * 0.4 })
-  }, hx, 1.543, hz + side * 0.232, side < 0 ? Math.PI : 0)
-  const warm = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.45, 0.43), m.glassIn)
+  }, hx + side * 0.232, 1.543, hz, (side * Math.PI) / 2)
+  const warm = new THREE.Mesh(new THREE.BoxGeometry(0.43, 0.45, 0.75), m.glassIn)
   warm.position.set(hx, 1.275, hz)
   scene.add(warm)
   // Steamer for filled buns, which are stocked and sold like everything else
@@ -521,15 +539,15 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
   })
 
   /* Window bar and stools */
-  b.round(oak, '#ffffff', WINDOW_BAR.x1 - WINDOW_BAR.x0, 0.045, 0.42, -2.95, 1.005, 4.26, 0.012)
-  for (const x of [-5.3, -2.95, -0.6]) b.box(steel, '#4a4f56', 0.05, 0.98, 0.3, x, 0.49, 4.3)
+  b.round(oak, '#ffffff', WINDOW_BAR.x1 - WINDOW_BAR.x0, 0.045, 0.42, (WINDOW_BAR.x0 + WINDOW_BAR.x1) / 2, 1.005, 4.26, 0.012)
+  for (const x of [WINDOW_BAR.x0 + 0.1, (WINDOW_BAR.x0 + WINDOW_BAR.x1) / 2, WINDOW_BAR.x1 - 0.1]) b.box(steel, '#4a4f56', 0.05, 0.98, 0.3, x, 0.49, 4.3)
   for (const s of SEATS) if (!s.outside) {
     b.lathe(matte, '@main', [[0, 0.655], [0.15, 0.655], [0.178, 0.64], [0.18, 0.615], [0.16, 0.6], [0, 0.6]], s.x, 0, s.z, 28)
     b.tube(steel, '#c9ced3', 0.024, 0.024, 0.6, s.x, 0.3, s.z)
     b.lathe(steel, '#c9ced3', [[0, 0.03], [0.1, 0.024], [0.185, 0.008], [0.185, 0]], s.x, 0.004, s.z, 28)
     b.add(steel, '#c9ced3', new THREE.TorusGeometry(0.13, 0.009, 6, 24), s.x, 0.24, s.z, { rx: Math.PI / 2 })
   }
-  for (const x of [-3.8, -2.2]) {
+  for (const x of [(SEATS[0].x + SEATS[1].x) / 2, (SEATS[1].x + SEATS[2].x) / 2]) {
     b.round(gloss, '#8b8f94', 0.13, 0.1, 0.1, x, 1.08, 4.36, 0.01)
     b.round(matte, '#ffffff', 0.09, 0.03, 0.02, x, 1.13, 4.35, 0.005)
   }

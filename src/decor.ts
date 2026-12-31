@@ -1,12 +1,15 @@
 import * as THREE from 'three'
 import { Builder, ignoreShopLight, type Place } from './build'
 import type { DecorId } from './data'
+import { FREEZER, SEATS, WINDOW_BAR } from './layout'
 import { CEILING, type Materials } from './materials'
 import { BRAND, PEN, canvasTexture, lottery, shade, text, type Draw } from './paint'
 import type { SeasonId } from './story'
 
 /** Where the cat sleeps once it moves in. */
-export const CAT_HOME = { x: 0.55, y: 0.836, z: 4.12 }
+export const CAT_HOME = { x: FREEZER.x1 - 0.25, y: 0.836, z: 4.12 }
+/** The fish tank, at the end of the window bar. */
+const TANK = { x: WINDOW_BAR.x1 - 0.27, y: 1.03, z: 4.25 }
 
 /** Decorations the player buys, and the looks each season brings. All are built once and shown when needed. */
 export class Decor {
@@ -60,7 +63,7 @@ export class Decor {
     this.blades.rotation.x += dt * 16 * level
     if (this.decor.fish.visible) for (const { body, phase } of this.fish) {
       const a = t * 0.55 + phase
-      body.position.set(-0.86 + Math.cos(a) * 0.13, 1.17 + Math.sin(a * 1.7) * 0.03, 4.25 + Math.sin(a) * 0.05)
+      body.position.set(TANK.x + Math.cos(a) * 0.13, 1.17 + Math.sin(a * 1.7) * 0.03, 4.25 + Math.sin(a) * 0.05)
       body.rotation.y = -a - Math.PI / 2 + Math.sin(t * 7 + phase) * 0.12
     }
   }
@@ -86,7 +89,7 @@ export class Decor {
     this.pot(b, -5.2, 1.03, 4.3, 0.75, 5)
     this.pot(b, 5.72, 0, 4.28, 1.7, 9, '#f2efe6', '#2f7a48')
     this.pot(b, 2.9, 0, 4.86, 1.15, 13, '#8a5a3c', '#4d9a45')
-    for (const [x, z, seed] of [[-2.2, 3.95, 21], [0.62, 3.9, 23]]) {
+    for (const [x, z, seed] of [[TANK.x, 3.95, 21], [CAT_HOME.x + 0.07, 3.9, 23]]) {
       b.tube(steel, '#8d9297', 0.003, 0.003, CEILING - 2.38, x, (CEILING + 2.38) / 2, z, undefined, 6)
       b.lathe(gloss, '#f2efe6', [[0, 0], [0.08, 0.02], [0.11, 0.1], [0.1, 0.12], [0, 0.1]], x, 2.26, z, 16)
       const rnd = lottery(seed)
@@ -113,7 +116,7 @@ export class Decor {
 
   private lanterns(b: Builder) {
     const { matte, glow, steel } = this.m.inside
-    ;[[-4.6, '#ffe6bd', 0.17], [-3, '#ffd2b0', 0.2], [-1.4, '#ffe6bd', 0.17]].forEach(([x, c, r]) => {
+    ;[[SEATS[0].x, '#ffe6bd', 0.17], [SEATS[1].x, '#ffd2b0', 0.2], [SEATS[2].x, '#ffe6bd', 0.17]].forEach(([x, c, r]) => {
       const [px, pr] = [x as number, r as number]
       const y = 2.36
       b.tube(steel, '#6d7278', 0.003, 0.003, CEILING - y, px, (CEILING + y) / 2, 3.72, undefined, 6)
@@ -142,7 +145,8 @@ export class Decor {
     this.neon = new THREE.MeshBasicMaterial({ map, transparent: true, toneMapped: false })
     for (const s of [1, -1]) {
       const face = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.64), this.neon)
-      face.position.set(-3, 2, 4.46 + s * 0.006)
+      // In the middle of its window pane
+      face.position.set(-3.34, 2, 4.46 + s * 0.006)
       face.rotation.y = s > 0 ? 0 : Math.PI
       g.add(face)
     }
@@ -175,7 +179,7 @@ export class Decor {
 
   private tank(b: Builder, g: THREE.Group) {
     const { matte, gloss, glow } = this.m.inside
-    const [x, y, z] = [-0.86, 1.03, 4.25]
+    const { x, y, z } = TANK
     b.round(gloss, '#24282e', 0.44, 0.02, 0.24, x, y + 0.01, z, 0.006)
     b.round(gloss, '#24282e', 0.44, 0.028, 0.24, x, y + 0.29, z, 0.006)
     b.box(glow, '#dff6ff', 0.36, 0.006, 0.05, x, y + 0.273, z)

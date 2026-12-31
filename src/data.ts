@@ -353,7 +353,7 @@ export const AREAS: Record<Area, Text> = {
   gondolaC: tx('Treats aisle, by the window', '창가 쪽 간식 · 젤리 통로'),
   rack: tx('Health and snack rack, right wall', '오른쪽 벽 건강 · 간식 선반'),
   steamer: tx('The steamer on the counter', '계산대 위 찜기'),
-  hot: tx('The hot case, far end of the counter', '계산대 끝 치킨 진열대'),
+  hot: tx('The hot case on the counter, by the window', '계산대 위 창가 쪽 치킨 진열대'),
 }
 
 /** Things two friends say to each other. Lines take turns, starting with whoever is paying. */

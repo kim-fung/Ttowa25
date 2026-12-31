@@ -20,19 +20,20 @@ export const GONDOLA_C = rect(-3.4, 1.5, 0.8, 1.5)
 export const ENDS = [GONDOLA_A, GONDOLA_B, GONDOLA_C].map((g) => rect(1.5, 1.86, g.z0 + 0.02, g.z1 - 0.02))
 export const WALL_RACK = rect(5.66, 6, -2.7, -0.7)
 export const CUP_TABLE = rect(-4.02, -3.44, -0.89, -0.31)
-/** Just inside the door, clear of the way to and from the till. */
-export const BASKETS = rect(0.82, 1.14, 3.98, 4.43)
+/** On their own bit of floor between the ice cream and the door, clear of the way to and from the till. */
+export const BASKETS = rect(0.4, 0.72, 3.98, 4.43)
 export const WATER_STACK = rect(4.3, 5.3, 3.95, 4.5)
 export const COUNTER = rect(3.2, 4, -0.4, 4.5)
 export const BACKBAR = rect(5.6, 6, 0, 4)
 /** Stands on the counter by the door. */
 export const STEAMER = rect(3.44, 3.84, 3.87, 4.23)
-/** The warm glass case on the other end, open to the aisles. */
-export const HOT_CASE = rect(3.22, 3.98, -0.39, 0.05)
+/** The warm glass case beside it, lengthways along the counter so people see it as they come in. */
+export const HOT_CASE = rect(3.21, 3.65, 3.06, 3.82)
+export const CARD_READER: Point = { x: 3.6, z: 0.6 }
 export const STATION = rect(-6, -5.3, -1.4, 1.6)
 export const BINS = rect(-6, -5.5, 2.1, 3.1)
-export const WINDOW_BAR = rect(-5.4, -0.5, 4.05, 4.5)
-export const FREEZER = rect(-0.3, 0.8, 3.8, 4.5)
+export const WINDOW_BAR = rect(-5.4, -1.2, 4.05, 4.5)
+export const FREEZER = rect(-1.05, 0.05, 3.8, 4.5)
 /** Beside the window seats, where the giant bear goes. */
 export const CORNER = rect(-6, -5.42, 3.3, 4.5)
 export const RACK = rect(-5.7, -0.4, -8, -7.35)
@@ -84,8 +85,8 @@ export const FIXTURES: Record<Fixture, { rect: Rect; widths: number[]; from: num
   aisle: { rect: GONDOLA_C, widths: [1.225, 1.225, 1.225], from: 0, turn: FACE.back },
   rack: { rect: WALL_RACK, widths: [0.5, 0.5, 0.5, 0.5], from: 0, turn: FACE.left },
   steamer: { rect: STEAMER, widths: [0.36], from: 0, turn: FACE.left },
-  hot: { rect: HOT_CASE, widths: [0.38, 0.38], from: 0, turn: FACE.back },
-  hotLow: { rect: HOT_CASE, widths: [0.38, 0.38], from: 0, turn: FACE.back },
+  hot: { rect: HOT_CASE, widths: [0.38, 0.38], from: 0, turn: FACE.left },
+  hotLow: { rect: HOT_CASE, widths: [0.38, 0.38], from: 0, turn: FACE.left },
 }
 
 /** `x` and `z` mark the middle of a section's front edge, and `turn` is the way it faces. */
@@ -147,9 +148,9 @@ export const BURNERS: Spot[] = [
 export const COOK_WAIT: Spot = { x: -4, z: 0.2, face: FACE.left }
 
 export const SEATS: (Spot & { outside: boolean })[] = [
-  { x: -4.6, z: 3.65, face: FACE.street, outside: false },
-  { x: -3, z: 3.65, face: FACE.street, outside: false },
-  { x: -1.4, z: 3.65, face: FACE.street, outside: false },
+  { x: -4.7, z: 3.65, face: FACE.street, outside: false },
+  { x: -3.4, z: 3.65, face: FACE.street, outside: false },
+  { x: -2.1, z: 3.65, face: FACE.street, outside: false },
   { x: -4.45, z: 6.6, face: FACE.till, outside: true },
   { x: -2.55, z: 6.6, face: FACE.left, outside: true },
   { x: -7.25, z: 7, face: FACE.till, outside: true },

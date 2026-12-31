@@ -7,7 +7,7 @@ import { Counter } from './counter'
 import { FRESH, PRODUCTS, WON, isNoodle, product, type DecorId, type Fixture, type Product, type ProductId } from './data'
 import { CAT_HOME, Decor } from './decor'
 import type { Action, Customer, Effect, Shift } from './game'
-import { BREAKER, BURNERS, CAT, CRATE, CRATES, CUBBIES, CUBBY, DOOR, DROPOFF, HOT_CASE, PUDDLES, SEATS, SHELVES, SOLID, crateSpot } from './layout'
+import { BREAKER, BURNERS, CARD_READER, CAT, CRATE, CRATES, CUBBIES, CUBBY, DOOR, DROPOFF, HOT_CASE, PUDDLES, SEATS, SHELVES, SOLID, crateSpot } from './layout'
 import { coloursOf, furOf, wallOf, type FloorId, type Look, type OutfitId } from './looks'
 import { floorPictures, makeMaterials, surfacesReady, type Materials } from './materials'
 import type { KeepsakeId } from './extras'
@@ -262,8 +262,8 @@ export class World {
         return
       }
       if (p.fixture === 'hot' || p.fixture === 'hotLow') {
-        b.add(material, '#fff', geo.clone(), s.x, y, HOT_CASE.z1 + dz + 0.004)
-        this.target({ t: 'shelf', pid: p.id as ProductId }, s.width - 0.01, p.fixture === 'hot' ? 0.34 : 0.26, 0.48, s.x, p.fixture === 'hot' ? 1.41 : 1.105, (HOT_CASE.z0 + HOT_CASE.z1) / 2)
+        b.add(material, '#fff', geo.clone(), HOT_CASE.x1 + dz + 0.004, y, s.z, { ry: -s.turn })
+        this.target({ t: 'shelf', pid: p.id as ProductId }, 0.48, p.fixture === 'hot' ? 0.34 : 0.26, s.width - 0.01, (HOT_CASE.x0 + HOT_CASE.x1) / 2, p.fixture === 'hot' ? 1.41 : 1.105, s.z)
         return
       }
       // A coloured back, so signs standing on a shelf still look finished from the next aisle
@@ -387,7 +387,7 @@ export class World {
     this.waterLevel.position.set(-5.56, 1.26, 0.1)
     this.scene.add(this.waterLevel)
     this.target({ t: 'water' }, 0.55, 0.95, 0.62, -5.68, 1.3, 0.1)
-    this.target({ t: 'card' }, 0.34, 0.36, 0.4, 3.56, 1.08, 0.55)
+    this.target({ t: 'card' }, 0.34, 0.36, 0.4, CARD_READER.x, 1.08, CARD_READER.z)
   }
 
   /** An uneven, slightly raised patch of liquid. */

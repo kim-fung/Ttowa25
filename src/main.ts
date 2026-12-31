@@ -16,6 +16,7 @@ import type { KeepsakeId } from './extras'
 import { postcard, send } from './postcard'
 import { Touch, type Point } from './touch'
 import { UI, type Screen, type StyleTab } from './ui'
+import { CAT_HOME } from './decor'
 import { World } from './world'
 
 const REACH = 2.5
@@ -184,7 +185,7 @@ async function boot() {
   let tab: StyleTab = 'store'
   let outside = false
   let before = { look: '', position: camera.position.clone(), turn: camera.quaternion.clone() }
-  const VIEWS = { store: [2.95, 1.95, 3.45, -3.6, 0.55, -0.2], front: [0.4, 1.7, 14, 0.4, 2.3, 4], cat: [0.33, 1.16, 3.42, 0.55, 1.0, 4.12] }
+  const VIEWS = { store: [2.95, 1.95, 3.45, -3.6, 0.55, -0.2], front: [0.4, 1.7, 14, 0.4, 2.3, 4], cat: [CAT_HOME.x - 0.22, 1.16, 3.42, CAT_HOME.x, 1.0, CAT_HOME.z] }
   const roomLook = () => [save.look.colours, save.look.wall, save.look.floor].join()
   /** Stands somewhere with a good view, in whatever part of the screen the panel leaves free. */
   const pose = () => {

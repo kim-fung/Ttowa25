@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { BOOK_REWARDS, BORN_BY, CASH_KEYS, CUSTOMERS, DECOR, FLAVOURS, FRESH, LOCKED, NIGHT_OWLS, PRODUCTS, RULES, UPGRADES, WISHES, areaOf, named, type ProductId } from './data'
 import { KEEPSAKES, REMARKS, forecast, keepsakes } from './extras'
 import { Shift, pieces, type Customer, type ShiftOptions } from './game'
-import { ASK_SPOT, BASKETS, COUNTER, CRATE, HOT_CASE, TASTE_SPOT, BREAKER, BURNERS, CAT, COOK_WAIT, CRATES, CUBBIES, CUBBY, DROPOFF, NEAR, PLAYER_START, PUDDLES, QUEUE, RACK, SEATS, SEAT_WAIT, SHELVES, SOLID, STATION, STREET, blocked, crateSpot, findPath } from './layout'
+import { ASK_SPOT, BASKETS, COUNTER, CRATE, DOOR, FREEZER, HOT_CASE, STEAMER, TASTE_SPOT, BREAKER, BURNERS, CAT, COOK_WAIT, CRATES, CUBBIES, CUBBY, DROPOFF, NEAR, PLAYER_START, PUDDLES, QUEUE, RACK, SEATS, SEAT_WAIT, SHELVES, SOLID, STATION, STREET, blocked, crateSpot, findPath } from './layout'
 import { afterShift, arrange, buy, ending, lookCost, newSave, owns, parseSave, perks, rename, wear } from './save'
 import { OPTIONS, PARTS, SETS, cleanName, lookNews } from './looks'
 import { CHAPTER_ONE, NIGHTS, REGULARS, SEASONS, TUTORIAL, type Night, type RegularId } from './story'
@@ -57,6 +57,9 @@ describe('the shopping baskets', () => {
     // The end of the counter, the gap behind it and the whole of the queue, for someone as wide as the player
     for (let x = 2.2; x <= 5; x += 0.1) for (const z of [-0.7, -0.9, -1.2]) expect(blocked(x, z, 0.26)).toBe(false)
     for (const q of QUEUE) expect(Math.hypot(q.x - (BASKETS.x0 + BASKETS.x1) / 2, q.z - (BASKETS.z0 + BASKETS.z1) / 2)).toBeGreaterThan(1)
+    // On their own, not squeezed against the ice cream or standing in the doorway
+    expect(BASKETS.x0 - FREEZER.x1).toBeGreaterThan(0.3)
+    expect(DOOR.x0 - BASKETS.x1).toBeGreaterThan(0.3)
     // There is still room to come in and go out
     for (let x = 1.45; x <= 2.4; x += 0.1) for (let z = 3.4; z <= 5; z += 0.1) expect(blocked(x, z, 0.26)).toBe(false)
   })
@@ -230,7 +233,10 @@ describe('the hot case', () => {
     expect(hot).toEqual(['chicken', 'skewer', 'gangjeong', 'corndog'])
     expect(HOT_CASE.x0).toBeGreaterThan(COUNTER.x0)
     expect(HOT_CASE.x1).toBeLessThan(COUNTER.x1)
-    expect(HOT_CASE.z1).toBeLessThan(0.8)
+    // Lengthways, next to the steamer and past the till
+    expect(HOT_CASE.z1 - HOT_CASE.z0).toBeGreaterThan(HOT_CASE.x1 - HOT_CASE.x0)
+    expect(HOT_CASE.z1).toBeLessThan(STEAMER.z0)
+    expect(HOT_CASE.z0).toBeGreaterThan(3)
     const s = make(90)
     for (const pid of hot) {
       expect(s.stock[pid]).toBe(RULES.startStock)
