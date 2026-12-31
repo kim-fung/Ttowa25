@@ -48,7 +48,9 @@ Collect all 18 flavours in the flavour book:
 
 You can play in English, Korean or both at once. **Graphics** starts on **Automatic**, which adjusts to your device in the first few seconds. If it still runs slowly, choose **Low** on the title screen or in the pause menu, and check that hardware acceleration is on in your browser.
 
-**On a Windows laptop**, the touchpad stops responding while you hold a key to walk. Look around with the arrow keys, or set **Touchpad sensitivity** to **Most sensitive** in Windows Settings > Bluetooth & devices > Touchpad > Taps.
+## Touchpad not responding while you walk?
+
+Windows pauses the touchpad for a moment after each key press. To turn that off, press **Windows + R**, enter `ms-settings:devices-touchpad`, open **Taps** and set **Touchpad sensitivity** to **Most sensitive**. You can also look around with the arrow keys or use a mouse.
 
 ## Run it yourself
 
