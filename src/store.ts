@@ -362,7 +362,8 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
   b.round(gloss, '#b4b2ac', 0.92, 0.045, cl + 0.08, 3.6, 0.95, cz, 0.018)
   b.round(oak, '#ffffff', 0.05, 0.05, cl + 0.08, 3.135, 0.95, cz, 0.012)
   for (const [y, h, c] of [[0.62, 0.14, '@main'], [0.5, 0.05, '@stripe'], [0.42, 0.05, '@dark']] as const) b.box(gloss, c, 0.01, h, cl, 3.208, y, cz)
-  b.box(matte, '#3a3d42', 0.7, 0.08, cl, 3.62, 0.04, cz)
+  // A little proud of the counter all round, because two surfaces in the same place flicker
+  b.box(matte, '#3a3d42', 0.792, 0.08, cl + 0.012, 3.6, 0.04, cz)
   b.round(gloss, '#1d2024', 0.3, 0.02, 0.36, 3.42, 0.982, 1.6, 0.008)
   b.round(gloss, DARK, 0.24, 0.06, 0.3, 3.74, 1, 2.75, 0.02)
   b.round(gloss, DARK, 0.04, 0.22, 0.06, 3.76, 1.1, 2.75)
@@ -656,7 +657,7 @@ export function buildStore(scene: THREE.Scene, m: Materials) {
   })
   socket(-5.985, 0.42, 1.86, LEFT); socket(5.985, 1.08, 0.86, RIGHT); socket(-3.95, 0.4, -4.485, 0)
   // Surface-mounted cable duct, painted over more than once
-  b.box(matte, '#ebe6da', 0.024, 2.1, 0.034, -5.985, 1.42, 1.72)
+  b.box(matte, '#ebe6da', 0.03, 2.1, 0.034, -5.985, 1.42, 1.72)
   b.box(matte, '#ebe6da', 0.024, 0.034, 1.4, 5.985, 2.3, -0.2)
   b.box(matte, '#ebe6da', 0.034, 1.9, 0.024, -4.12, 1.35, -4.488)
   b.round(gloss, '#efece3', 0.02, 0.12, 0.09, -5.985, 1.42, 1.92, 0.005)

@@ -37,8 +37,8 @@ Collect all 18 flavours in the flavour book:
 
 | Keyboard and mouse | | Phone or tablet | |
 | --- | --- | --- | --- |
-| WASD or arrows | Walk | Left thumb | Walk |
-| Mouse | Look | Drag anywhere else | Look |
+| WASD | Walk | Left thumb | Walk |
+| Mouse or arrows | Look | Drag anywhere else | Look |
 | E or click | Use what you're looking at (hold for some jobs) | Tap it, or its label | Scan, take or talk |
 | 1 to 4, Backspace | Count change, take one back | Press and hold | Stock, clean or refill |
 | 1 to 3 | Answer, reply or give directions | On-screen buttons | Change, replies and pause |
@@ -47,6 +47,8 @@ Collect all 18 flavours in the flavour book:
 | Esc | Pause and settings | | |
 
 You can play in English, Korean or both at once. **Graphics** starts on **Automatic**, which adjusts to your device in the first few seconds. If it still runs slowly, choose **Low** on the title screen or in the pause menu, and check that hardware acceleration is on in your browser.
+
+**On a Windows laptop**, the touchpad stops responding while you hold a key to walk. Look around with the arrow keys, or set **Touchpad sensitivity** to **Most sensitive** in Windows Settings > Bluetooth & devices > Touchpad > Taps.
 
 ## Run it yourself
 

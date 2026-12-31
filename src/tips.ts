@@ -39,7 +39,7 @@ export const TIPS: Tip[] = [
     text: tx('Paying cash. Count the change with keys 1–4. The sale finishes when it is right.', '현금 결제예요. 1–4 키로 거스름돈을 세어 주세요. 금액이 맞으면 저절로 끝나요.'),
     touch: tx('Paying cash. Tap notes and coins to make the change. The sale finishes when it is right.', '현금 결제예요. 지폐와 동전을 눌러 거스름돈을 맞춰 주세요. 금액이 맞으면 저절로 끝나요.') },
   { id: 'walk', when: () => true,
-    text: tx('First sale done! Walk with W A S D and look around with the mouse.', '첫 계산 성공! W A S D로 걷고 마우스로 둘러보세요.'),
+    text: tx('First sale done! Walk with W A S D and look around with the mouse or arrow keys.', '첫 계산 성공! W A S D로 걷고 마우스나 방향키로 둘러보세요.'),
     touch: tx('First sale done! Walk with your left thumb. Drag anywhere else to look around.', '첫 계산 성공! 왼쪽 엄지로 걷고, 다른 곳을 밀어 둘러보세요.') },
   { id: 'lost', soon: true, when: (s) => person(s, (c) => c.phase === 'lost' && c.care === 0),
     text: tx('A child is lost and crying by the jelly. Go and say hello.', '젤리 앞에서 길 잃은 아이가 울고 있어요. 가서 말을 걸어 주세요.') },
